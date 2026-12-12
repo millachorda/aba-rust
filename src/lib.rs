@@ -9,6 +9,7 @@
 pub mod detect;
 pub mod etw;
 pub mod logx;
+pub mod netguard;
 pub mod origin;
 pub mod paths;
 pub mod platform;
