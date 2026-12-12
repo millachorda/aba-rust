@@ -1,0 +1,112 @@
+# Estado del port Go a Rust
+
+Origen: `aba-go`, commit `b2bbf14`. Plan completo: `../aba-rust-PLAN.md`.
+
+Líneas Go aproximadas, solo lo que se porta: sin archivos `_darwin`, `_linux` ni con
+`//go:build !windows` o `darwin`. "Tests" son líneas de `_test.go`.
+
+Estados: `pendiente`, `en curso`, `hecho`, `stub` (solo la interfaz mínima que usan otros).
+
+## Fase 0: preparación
+
+| Tarea | Estado | Notas |
+|---|---|---|
+| Estructura Cargo | hecho | Un paquete, un módulo por paquete Go. Motivo en README.md |
+| Licencia GPL-3.0 y aviso de trabajo derivado | hecho | LICENSE copiada tal cual; `GPL-3.0-only` (upstream no dice "or later") |
+| CI local (`ci.ps1`) | hecho | fmt + clippy `-D warnings` + test |
+| Git | hecho | Repo propio en `aba-rust`, sin remoto |
+
+## Fase 1: capa 0 (sin dependencias internas)
+
+| Paquete | Líneas Go | Tests Go | Estado | Notas |
+|---|---:|---:|---|---|
+| paths | 176 | 38 | pendiente | |
+| platform | 52 | 0 | pendiente | |
+| provenance | 297 | 81 | pendiente | |
+| origin | 255 | 162 | pendiente | |
+| detect | 101 | 0 | pendiente | |
+| etw | 420 | 32 | pendiente | |
+| logx | 37 | 0 | pendiente | |
+| winsec | 383 | 14 | pendiente | |
+
+## Fase 2: capa 1
+
+| Paquete | Líneas Go | Tests Go | Estado | Notas |
+|---|---:|---:|---|---|
+| config | 994 | 179 | pendiente | |
+| canary | 84 | 46 | pendiente | |
+| session | 389 | 104 | pendiente | |
+| minertrap | 1271 | 667 | pendiente | `minertrap_test.go` usa el tag `preview` |
+| svcctl | 330 | 116 | pendiente | |
+
+## Fase 3: capa 2
+
+| Paquete | Líneas Go | Tests Go | Estado | Notas |
+|---|---:|---:|---|---|
+| machmem | 0 | 0 | pendiente | Stub: en Windows no tiene código propio |
+| procinfo | 1783 | 540 | pendiente | Sesión propia |
+| baits | 2971 | 1500 | pendiente | Sesión propia |
+| classify | 647 | 295 | pendiente | |
+| instant | 678 | 617 | pendiente | |
+
+## Fase 4: capa 3
+
+| Paquete | Líneas Go | Tests Go | Estado | Notas |
+|---|---:|---:|---|---|
+| alerts | 586 | 153 | pendiente | |
+| netguard | 349 | 68 | pendiente | WFP con `Fwpm*` del crate `windows` |
+| recorder | 550 | 189 | pendiente | |
+| netrec | 1130 | 432 | pendiente | |
+| clipbait | 2102 | 1300 | pendiente | |
+| evtlog | 307 | 117 | pendiente | |
+| trust | 158 | 73 | pendiente | |
+
+## Fase 5: capa 4
+
+| Paquete | Líneas Go | Tests Go | Estado | Notas |
+|---|---:|---:|---|---|
+| autopsy | 3203 | 1179 | pendiente | Sesión propia |
+| respond | 241 | 0 | pendiente | |
+| report | 474 | 337 | pendiente | |
+| notify | 1053 | 329 | pendiente | |
+
+## Fase 6: capa 5
+
+| Paquete | Líneas Go | Tests Go | Estado | Notas |
+|---|---:|---:|---|---|
+| engine | 2969 | 3195 | pendiente | Sesión propia |
+| install | 1304 | 332 | pendiente | |
+| doctor | 321 | 0 | pendiente | |
+| update | 437 | 393 | pendiente | |
+
+## Fase 7: capa 6
+
+| Paquete | Líneas Go | Tests Go | Estado | Notas |
+|---|---:|---:|---|---|
+| eswatch | 0 | 0 | pendiente | Stub: solo macOS en Go |
+| fanwatch | 0 | 0 | pendiente | Stub: solo Linux en Go |
+| service | 2659 | 19 | pendiente | Sesión propia |
+| ui | 1856 | 532 | pendiente | `ratatui` + `crossterm` |
+| cli | 3641 | 204 | pendiente | Sesión propia; `clap` derive |
+| cmd/aba | 19 | 0 | pendiente | `src/main.rs` |
+
+## Fase 8: instalador e integración
+
+| Tarea | Estado | Notas |
+|---|---|---|
+| `installer/aba.iss` | pendiente | Apuntar a binarios Rust |
+| `install.ps1` | pendiente | |
+| `internal/integration` (724 líneas de tests) | pendiente | |
+| Contrato con `aba-app.exe` | pendiente | Averiguar sin descompilar |
+
+## Tests reescritos, no traducidos
+
+Tests Go que dependen de algo exclusivo de Go y se reescriben con la misma intención.
+
+| Paquete | Test Go | Qué cambia y por qué |
+|---|---|---|
+| (ninguno todavía) | | |
+
+## Registro de sesiones
+
+- 2026-12-12: Fase 0 completa.

@@ -1,0 +1,20 @@
+[package]
+name = "aba"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Rust port of ABA (A Better Antivirus) for Windows. Derived work of github.com/vulnix0x4/a-better-antivirus."
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "aba"
+path = "src/main.rs"
+
+[features]
+# Mirrors the Go `//go:build preview` tag (UI/engine preview helpers).
+preview = []
+
+[dependencies]

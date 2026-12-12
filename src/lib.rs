@@ -1,0 +1,7 @@
+// ABA (A Better Antivirus), Rust port for Windows.
+// Copyright (C) 2026 Vulnix (original Go code).
+// This is a derived work of https://github.com/vulnix0x4/a-better-antivirus (commit b2bbf14),
+// licensed under GPL-3.0. See LICENSE.
+//
+// One module per Go package under `internal/`. Modules are added as they are
+// ported, following the layer order in PORT-STATUS.md.
