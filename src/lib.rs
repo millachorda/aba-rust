@@ -15,6 +15,7 @@ pub mod netguard;
 pub mod origin;
 pub mod paths;
 pub mod platform;
+pub mod procinfo;
 pub mod provenance;
 pub mod session;
 pub mod svcctl;
