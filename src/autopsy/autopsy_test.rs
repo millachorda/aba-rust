@@ -24,12 +24,13 @@ pub(super) fn write(p: &str, b: &[u8]) {
     std::fs::write(p, b).unwrap();
 }
 
-/// A zip like the ones stealers make (deflated), of (name, contents).
+/// A zip of (name, contents). Stored: the zip crate is built without a
+/// compressor (it's only ever read raw); see `deflated_zip_is_listed`.
 pub(super) fn write_zip(p: &str, files: &[(&str, &[u8])]) {
     std::fs::create_dir_all(gofs::dir(p)).unwrap();
     let mut zw = zip::ZipWriter::new(File::create(p).unwrap());
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     for (name, b) in files {
         zw.start_file(*name, opts).unwrap();
         zw.write_all(b).unwrap();

@@ -401,7 +401,7 @@ pub fn run(c: Case, h: &Hooks) -> Autopsy {
                 Err(e) => {
                     if m.pid == c.pid {
                         a.notes
-                            .push(format!("Couldn't list the files it has open: {e}"));
+                            .push(format!("Couldn't list the files it has open: {e:#}"));
                     }
                     continue;
                 }
@@ -557,7 +557,7 @@ pub fn run(c: Case, h: &Hooks) -> Autopsy {
             } else {
                 let (entries, more, err) = k.list_archive(&st.path, kind);
                 if let Some(e) = &err {
-                    st.what = format!("an archive ABA couldn't read all of: {e}");
+                    st.what = format!("an archive ABA couldn't read all of: {e:#}");
                 }
                 let (mut nb, mut nr) = (0, 0);
                 for e in &entries {
@@ -667,7 +667,7 @@ pub fn run(c: Case, h: &Hooks) -> Autopsy {
             match res {
                 Ok(n) => total += n,
                 Err(e) if m.pid == c.pid => {
-                    a.notes.push(format!("Couldn't read its memory: {e}"));
+                    a.notes.push(format!("Couldn't read its memory: {e:#}"));
                 }
                 Err(_) => {}
             }
@@ -702,7 +702,8 @@ pub fn run(c: Case, h: &Hooks) -> Autopsy {
     if !h.evidence_dir.is_empty()
         && let Err(e) = save_evidence(&c, h, &mut a, image.as_mut())
     {
-        a.notes.push(format!("Couldn't save all the evidence: {e}"));
+        a.notes
+            .push(format!("Couldn't save all the evidence: {e:#}"));
     }
     a.finished = Some(Local::now());
     if !a.evidence.is_empty() {

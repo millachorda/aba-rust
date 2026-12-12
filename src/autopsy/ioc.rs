@@ -97,7 +97,11 @@ pub fn make_ioc(a: &Alert, home: &str) -> Ioc {
         out.kind = "clipper".into();
     } else if a.kind == alerts::KIND_MINER {
         out.kind = "miner".into();
-        if let Some(h) = a.baits.iter().find(|h| h.access == "mine") {
+        if let Some(h) = a
+            .baits
+            .iter()
+            .find(|h| h.access == "mine" && !h.path.is_empty())
+        {
             out.pool = h.path.clone();
         }
     }
