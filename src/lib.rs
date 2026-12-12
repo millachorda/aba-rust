@@ -13,6 +13,7 @@ pub mod classify;
 pub mod clipbait;
 pub mod config;
 pub mod detect;
+pub mod doctor;
 pub mod etw;
 pub mod evtlog;
 pub mod gofs;

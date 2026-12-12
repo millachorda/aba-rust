@@ -628,15 +628,31 @@ fn trap_dns_and_recent_names() {
     let heard = Arc::new(Mutex::new(Vec::<Query>::new()));
     let h = heard.clone();
     let (tx, caught) = channel();
-    let mut tr = Trap::new(LOCALHOST, 0, vec![0]);
-    tr.on_query = Some(Box::new(move |q| h.lock().unwrap().push(q)));
-    tr.on_catch = Some(Box::new(move |c| {
-        let _ = tx.send(c);
-    }));
-    let tr = run(tr);
-    let st = tr.status();
-    assert!(!st.dns.is_empty(), "no DNS: {:?}", st.failed);
-    let dns: SocketAddr = st.dns.parse().unwrap();
+    // The DNS port is picked for UDP; TCP on the same number can be taken by
+    // a socket of another test running in parallel (then the trap quietly
+    // serves UDP only, like the Go version). Try again on another port.
+    let mut attempt = 0;
+    let (_tr, st, dns, mut tc) = loop {
+        attempt += 1;
+        let (h, tx) = (h.clone(), tx.clone());
+        let mut tr = Trap::new(LOCALHOST, 0, vec![0]);
+        tr.on_query = Some(Box::new(move |q| h.lock().unwrap().push(q)));
+        tr.on_catch = Some(Box::new(move |c| {
+            let _ = tx.send(c);
+        }));
+        let tr = run(tr);
+        let st = tr.status();
+        assert!(!st.dns.is_empty(), "no DNS: {:?}", st.failed);
+        let dns: SocketAddr = st.dns.parse().unwrap();
+        match TcpStream::connect(dns) {
+            Ok(tc) => break (tr, st, dns, tc),
+            Err(e) if attempt < 20 => {
+                let _ = e;
+                tr.stop();
+            }
+            Err(e) => panic!("no DNS over TCP after {attempt} tries: {e}"),
+        }
+    };
     let u = UdpSocket::bind((LOCALHOST, 0)).unwrap();
     u.connect(dns).unwrap();
     u.send(&query(7, "gulf.moneroocean.stream", DNS_TYPE_A))
@@ -646,7 +662,6 @@ fn trap_dns_and_recent_names() {
     let n = u.recv(&mut buf).unwrap();
     assert_eq!(&buf[n - 4..n], &[127, 0, 0, 1], "dns: {:x?}", &buf[..n]);
     // Over TCP too.
-    let mut tc = TcpStream::connect(dns).unwrap();
     let q = query(8, "example.org", DNS_TYPE_A);
     let mut msg = (q.len() as u16).to_be_bytes().to_vec();
     msg.extend_from_slice(&q);

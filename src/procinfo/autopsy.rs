@@ -298,12 +298,19 @@ mod tests {
             "{exe} not in {files:?}"
         );
         let marker = b"ABA-procinfo-marker:".repeat(1000);
+        // Other tests run in parallel in this process; a heap page they free
+        // mid-read fails that 1 MiB chunk (as it would in Go), so try a few times.
         let mut found = false;
-        read_memory(pid, 1 << 34, |_, b| {
-            found = b.windows(40).any(|w| w == &marker[..40]);
-            !found
-        })
-        .unwrap();
+        for _ in 0..5 {
+            read_memory(pid, 1 << 34, |_, b| {
+                found = b.windows(40).any(|w| w == &marker[..40]);
+                !found
+            })
+            .unwrap();
+            if found {
+                break;
+            }
+        }
         assert!(found, "didn't find its own marker in its memory");
         std::hint::black_box(&marker);
         let mut devs = HashMap::new();
