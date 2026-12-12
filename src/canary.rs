@@ -61,9 +61,7 @@ fn create_at(
         "{}/generate",
         endpoint.strip_suffix('/').unwrap_or(endpoint)
     );
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(30))
-        .build();
+    let agent = crate::httpx::agent(Duration::from_secs(30))?;
     let resp = match agent
         .post(&url)
         .set("Content-Type", "application/json")

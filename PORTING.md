@@ -29,6 +29,11 @@ Reglas fijas para todos los módulos. Si un paquete necesita saltarse una, se ap
   en cada `time.Time`, `gojson::marshal`/`marshal_indent` al escribir (escapa `<>&` como Go),
   `deserialize_with = "crate::gojson::null_default"` en slices/mapas, `BTreeMap` para mapas
   (Go ordena las claves).
+- HTTP: siempre `crate::httpx::agent(timeout)` (ureq + SChannel + proxy del entorno, como
+  `net/http` de Go en Windows). Nunca peticiones reales en tests: servidor en 127.0.0.1.
+- Cancelación (`context.Context` de Go): `Arc<AtomicBool>` o un método `cancel()`; si una
+  función Go devuelve `ctx.Err()`, documentar qué devuelve la Rust.
+- Palabras reservadas: el nombre Go con `r#` (`r#final`, `r#in`) salvo que se anote otro.
 - Structs FFI: los del crate `windows` (`WINTRUST_DATA`, `EVENT_RECORD`...), no copias a
   mano. Solo se declaran a mano si el crate no los trae.
 

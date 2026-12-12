@@ -13,6 +13,7 @@ pub mod detect;
 pub mod etw;
 pub mod evtlog;
 pub mod gojson;
+pub mod httpx;
 pub mod logx;
 pub mod minertrap;
 pub mod netguard;
