@@ -7,6 +7,7 @@
 // ported, following the layer order in PORT-STATUS.md.
 
 pub mod alerts;
+pub mod autopsy;
 pub mod baits;
 pub mod canary;
 pub mod classify;
