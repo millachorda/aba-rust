@@ -10,6 +10,7 @@ pub mod config;
 pub mod detect;
 pub mod etw;
 pub mod gojson;
+pub mod instant;
 pub mod logx;
 pub mod netguard;
 pub mod origin;
