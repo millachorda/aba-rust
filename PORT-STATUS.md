@@ -38,33 +38,33 @@ El orden real de port sigue las dependencias del código, no las fases del plan:
 
 | Paquete | Líneas Go | Tests Go | Estado | Notas |
 |---|---:|---:|---|---|
-| config | 994 | 179 | pendiente | |
-| canary | 84 | 46 | pendiente | |
-| session | 389 | 104 | pendiente | |
-| minertrap | 1271 | 667 | pendiente | `minertrap_test.go` usa el tag `preview` |
-| svcctl | 330 | 116 | pendiente | |
+| config | 994 | 179 | portado | `gojson` (JSON como Go) nació aquí y es módulo común. Posible bug upstream conservado: `"responses": {}` no borra los defaults |
+| canary | 84 | 46 | portado | HTTP vía `httpx` (SChannel + proxy del entorno) |
+| session | 389 | 104 | portado | Lanzar procesos devuelve `(usize, Option<Error>)` como Go. `escape_arg` revisado contra `syscall.EscapeArg` |
+| minertrap | 1271 | 667 | portado | TLS con `rustls`+`ring` (Go solo aceptaba también TLS 1.0/1.1: un minero solo-1.0 no se cazaría). NRPT sin probar (VM) |
+| svcctl | 330 | 116 | portado | SCM en crudo. Install/start/stop/harden sin ejecutar (VM) |
 
 ## Fase 3: capa 2
 
 | Paquete | Líneas Go | Tests Go | Estado | Notas |
 |---|---:|---:|---|---|
-| machmem | 0 | 0 | pendiente | Stub: en Windows no tiene código propio |
-| procinfo | 1783 | 540 | pendiente | Sesión propia |
-| baits | 2971 | 1500 | pendiente | Sesión propia |
-| classify | 647 | 295 | pendiente | |
-| instant | 678 | 617 | pendiente | |
+| machmem | 0 | 0 | stub | No hace falta en Windows: solo lo usa `autopsy_darwin.go` |
+| procinfo | 1783 | 540 | portado | `sha2` para SHA-256. Tests sobre procesos que el test lanza |
+| baits | 2971 | 1500 | portado | `gofs` (filepath de Go) nació aquí y es módulo común. Nombres y SQLite byte a byte; contenido aleatorio como Go |
+| classify | 647 | 295 | portado | `Final` es `r#final`. `Glob` conserva bug Go con no-ASCII. `reasons` vacío = `null` |
+| instant | 678 | 617 | portado | Tests de oplock reales en temporales. Cambio: pánico en cualquier callback se registra (Go tumbaba el servicio) |
 
 ## Fase 4: capa 3
 
 | Paquete | Líneas Go | Tests Go | Estado | Notas |
 |---|---:|---:|---|---|
-| alerts | 586 | 153 | pendiente | |
-| netguard | 349 | 68 | pendiente | WFP con `Fwpm*` del crate `windows` |
+| alerts | 586 | 153 | portado | Funciones de archivo con gemelo `*_in(dir)` para tests |
+| netguard | 349 | 68 | portado | IDs de reglas WFP iguales a las del Go (SHA-1 de nombres de capa). Nada de WFP ejecutado (VM) |
 | recorder | 550 | 189 | pendiente | |
-| netrec | 1130 | 432 | pendiente | |
-| clipbait | 2102 | 1300 | pendiente | |
-| evtlog | 307 | 117 | pendiente | |
-| trust | 158 | 73 | pendiente | |
+| netrec | 1130 | 432 | portado | `Send`→`Sent`, `Result`→`QueryResult`. Watcher ETW sin ejecutar (admin) |
+| clipbait | 2102 | 1300 | portado | Cripto a mano como Go (`num-bigint`). 14 tests de portapapeles/keeper `ignore` (VM) |
+| evtlog | 307 | 117 | portado | Suscripción al registro de Seguridad sin ejecutar (admin) |
+| trust | 158 | 73 | portado |  |
 
 ## Fase 5: capa 4
 
@@ -110,7 +110,14 @@ Tests Go que dependen de algo exclusivo de Go y se reescriben con la misma inten
 
 | Paquete | Test Go | Qué cambia y por qué |
 |---|---|---|
-| (ninguno todavía) | | |
+| session | `TestMain` (hijo) | Hijo = test ignorado con variable de entorno en el bloque de entorno del hijo |
+| instant | `TestMain`, tests de watcher | Hijo vía test con env; cada test de watcher se reejecuta solo en un binario nuevo; 3 reintentos en tests de ghost/pinpoint (ruido de otros procesos) |
+| alerts | `late_service_save...` | Carpeta pasada a `*_in` en vez de cambiar `%ProgramData%` |
+| baits | varios | Program Files falso vía thread-local en vez de variables de entorno |
+| minertrap | `Fuzz*`, `TestPoolNamesNotCompiledIn` | Fuzz como tests con semillas; escaneo de `src/**/*.rs` |
+| netrec | `cost`, `dump` | Sin `MemStats`/`hex.Dump` (admin, ignorados) |
+| clipbait | `TestMain`, `system_windows_test.go` | Roles hijo como tests ignorados; test de servicio SYSTEM no portado (admin) |
+| etw | `TestLayouts` | Comprueba los tipos del crate `windows` |
 
 ## Registro de sesiones
 
