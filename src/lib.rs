@@ -5,3 +5,12 @@
 //
 // One module per Go package under `internal/`. Modules are added as they are
 // ported, following the layer order in PORT-STATUS.md.
+
+pub mod detect;
+pub mod etw;
+pub mod logx;
+pub mod origin;
+pub mod paths;
+pub mod platform;
+pub mod provenance;
+pub mod winsec;
