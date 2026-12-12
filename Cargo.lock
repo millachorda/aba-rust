@@ -7,8 +7,10 @@ name = "aba"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "chrono",
  "native-tls",
+ "num-bigint",
  "rcgen",
  "regex",
  "roxmltree",
