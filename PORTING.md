@@ -28,7 +28,8 @@ Reglas fijas para todos los módulos. Si un paquete necesita saltarse una, se ap
 - Usar `crate::gojson` para JSON compatible con Go: `#[serde(with = "crate::gojson::gotime")]`
   en cada `time.Time`, `gojson::marshal`/`marshal_indent` al escribir (escapa `<>&` como Go),
   `deserialize_with = "crate::gojson::null_default"` en slices/mapas, `BTreeMap` para mapas
-  (Go ordena las claves).
+  (Go ordena las claves). Un slice Go sin `omitempty` que queda nil si está vacío (se llena
+  con `append`) se escribe `null`: `serialize_with = "crate::gojson::nil_if_empty"`.
 - HTTP: siempre `crate::httpx::agent(timeout)` (ureq + SChannel + proxy del entorno, como
   `net/http` de Go en Windows). Nunca peticiones reales en tests: servidor en 127.0.0.1.
 - Cancelación (`context.Context` de Go): `Arc<AtomicBool>` o un método `cancel()`; si una

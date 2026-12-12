@@ -66,6 +66,16 @@ pub mod gotime {
     }
 }
 
+/// `serialize_with` for a Go slice without `omitempty` that is nil when empty
+/// (built by `append`): Go writes `null`, not `[]`.
+pub fn nil_if_empty<S: Serializer, T: serde::Serialize>(v: &[T], s: S) -> Result<S::Ok, S::Error> {
+    if v.is_empty() {
+        s.serialize_none()
+    } else {
+        s.collect_seq(v)
+    }
+}
+
 /// Reads `null` (a nil slice or map in Go) as the empty value.
 pub fn null_default<'de, D, T>(d: D) -> Result<T, D::Error>
 where

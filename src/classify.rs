@@ -53,7 +53,11 @@ pub struct Verdict {
     pub tier: Tier,
     #[serde(rename = "ignored", skip_serializing_if = "is_false")]
     pub ignored: bool,
-    #[serde(rename = "reasons", deserialize_with = "null_default")]
+    #[serde(
+        rename = "reasons",
+        deserialize_with = "null_default",
+        serialize_with = "crate::gojson::nil_if_empty"
+    )]
     pub reasons: Vec<String>,
     /// The real app this decoy imitates is now installed.
     #[serde(rename = "decoyOwner", skip_serializing_if = "is_false")]
