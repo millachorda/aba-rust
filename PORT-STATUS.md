@@ -60,7 +60,7 @@ El orden real de port sigue las dependencias del código, no las fases del plan:
 |---|---:|---:|---|---|
 | alerts | 586 | 153 | portado | Funciones de archivo con gemelo `*_in(dir)` para tests |
 | netguard | 349 | 68 | portado | IDs de reglas WFP iguales a las del Go (SHA-1 de nombres de capa). Nada de WFP ejecutado (VM) |
-| recorder | 550 | 189 | pendiente | |
+| recorder | 550 | 189 | portado | `Result`→`Answer`. Lógica en memoria, 11 tests 1:1 |
 | netrec | 1130 | 432 | portado | `Send`→`Sent`, `Result`→`QueryResult`. Watcher ETW sin ejecutar (admin) |
 | clipbait | 2102 | 1300 | portado | Cripto a mano como Go (`num-bigint`). 14 tests de portapapeles/keeper `ignore` (VM) |
 | evtlog | 307 | 117 | portado | Suscripción al registro de Seguridad sin ejecutar (admin) |
@@ -70,18 +70,18 @@ El orden real de port sigue las dependencias del código, no las fases del plan:
 
 | Paquete | Líneas Go | Tests Go | Estado | Notas |
 |---|---:|---:|---|---|
-| autopsy | 3203 | 1179 | pendiente | Sesión propia |
-| respond | 241 | 0 | pendiente | |
-| report | 474 | 337 | pendiente | |
+| autopsy | 3203 | 1179 | portado | zip/tar/flate2. URL parse de Go a mano. IOC byte a byte con Go. `run_with_system_hooks` ignorado (VM) |
+| respond | 241 | 0 | portado | Todo toca WFP/procesos/servicio: solo test de lógica pura |
+| report | 474 | 337 | portado | Escapado de html/template a mano; golden trazado a mano: falta comparar con Go real en la VM |
 | notify | 1053 | 329 | pendiente | |
 
 ## Fase 6: capa 5
 
 | Paquete | Líneas Go | Tests Go | Estado | Notas |
 |---|---:|---:|---|---|
-| engine | 2969 | 3195 | pendiente | Sesión propia |
+| engine | 2969 | 3195 | portado | 107 tests con `Ops` falso. Mapas Go→BTree (orden fijo). `process_details` sin test |
 | install | 1304 | 332 | pendiente | |
-| doctor | 321 | 0 | pendiente | |
+| doctor | 321 | 0 | portado | `Result`→`Finding`. `run`/`fix` sin ejecutar (tocan servicio y política de auditoría) |
 | update | 437 | 393 | pendiente | |
 
 ## Fase 7: capa 6
