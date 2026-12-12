@@ -10,6 +10,7 @@ pub mod canary;
 pub mod config;
 pub mod detect;
 pub mod etw;
+pub mod evtlog;
 pub mod gojson;
 pub mod logx;
 pub mod netguard;
