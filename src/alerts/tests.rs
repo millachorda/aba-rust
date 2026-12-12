@@ -335,6 +335,10 @@ fn ids_and_steps() {
     a.add_action(ACTION_FREEZE, None, "");
     a.add_action(ACTION_ISOLATE, Some(&"denied"), "net");
     assert_eq!(a.actions[1].detail, "net denied");
+    let chained = anyhow::anyhow!("inner").context("outer");
+    let mut b = Alert::default();
+    b.add_action(ACTION_KILL, Some(&chained), "net");
+    assert_eq!(b.actions[0].detail, "net outer: inner");
     let rows = next_steps(&a);
     let cmds: Vec<&str> = rows.iter().map(|r| r[0].as_str()).collect();
     assert_eq!(cmds, ["aba kill abcd", "aba trust abcd", "aba resume abcd"]);

@@ -562,7 +562,8 @@ impl Alert {
         self.actions.iter().any(|r| &r.action == act && r.ok)
     }
 
-    /// `err` is Go's `error`: `None` for success.
+    /// `err` is Go's `error`: `None` for success. An anyhow error is written
+    /// with its whole chain (`{:#}`), like Go's wrapped `Error()`.
     pub fn add_action(&mut self, act: Action, err: Option<&dyn Display>, detail: &str) {
         let mut r = ActionResult {
             action: act,
@@ -571,7 +572,7 @@ impl Alert {
             time: Some(Local::now()),
         };
         if let Some(e) = err {
-            r.detail = format!("{detail} {e}").trim().to_string();
+            r.detail = format!("{detail} {e:#}").trim().to_string();
         }
         self.actions.push(r);
     }
