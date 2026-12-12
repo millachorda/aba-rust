@@ -577,7 +577,7 @@ impl Watcher {
                             self.logf(format_args!(
                                 "instant: {path} can't be guarded: held open by {pids:?}"
                             ));
-                            cb(path, &pids);
+                            self.guarded("on_blocked", || cb(path, &pids));
                         }
                     }
                     // Whoever has it open usually lets go within moments (a
@@ -613,7 +613,7 @@ impl Watcher {
             let intent = intent_of(access, known);
             if known && !wants_contents(access) && !wants_change(access) {
                 if let Some(cb) = &self.on_other {
-                    cb(path, access);
+                    self.guarded("on_other", || cb(path, access));
                 }
                 g.release();
                 if stopped(Duration::from_millis(150)) {
@@ -663,7 +663,9 @@ impl Watcher {
             if let Some(suspect) = &self.suspect
                 && !own
             {
-                let p = suspect(path, &stuck_pids(&stuck));
+                let p = self
+                    .guarded("suspect", || suspect(path, &stuck_pids(&stuck)))
+                    .unwrap_or(0);
                 if p != 0 {
                     self.logf(format_args!(
                         "instant: {path} opened while pid {p} (a known suspect) was paused in it"
@@ -708,6 +710,22 @@ impl Watcher {
         // SAFETY: this thread owns stop once it's been set.
         unsafe {
             let _ = CloseHandle(stop);
+        }
+    }
+
+    /// Runs a callback, logging a panic instead of letting it end this
+    /// guard's thread (which would leave the bait unguarded). Go crashed the
+    /// whole service there instead; see PORT-STATUS.md.
+    fn guarded<T>(&self, what: &str, f: impl FnOnce() -> T) -> Option<T> {
+        match catch_unwind(AssertUnwindSafe(f)) {
+            Ok(v) => Some(v),
+            Err(p) => {
+                self.logf(format_args!(
+                    "instant {what} handler panicked: {}",
+                    panic_text(&p)
+                ));
+                None
+            }
         }
     }
 
