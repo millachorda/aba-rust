@@ -26,4 +26,5 @@ pub mod procinfo;
 pub mod provenance;
 pub mod session;
 pub mod svcctl;
+pub mod trust;
 pub mod winsec;
