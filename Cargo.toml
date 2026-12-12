@@ -19,6 +19,8 @@ preview = []
 
 [dependencies]
 anyhow = "1.0.105"
+# clipbait: Go encodes []byte as base64 in JSON (keeper messages).
+base64 = "0.22.1"
 chrono = { version = "0.4.46", features = ["serde"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "ring"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
@@ -29,4 +31,8 @@ regex = "1.13.2"
 roxmltree = "0.21.2"
 ureq = { version = "2.12.1", default-features = false, features = ["native-tls", "gzip", "json"] }
 native-tls = "0.2"
-windows = { version = "0.101.0", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_Memory", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_WindowsFilteringPlatform", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_Etw", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_EventLog", "Win32_System_GroupPolicy", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Rpc", "Win32_System_Services", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# clipbait: Go's bytes.Contains over up to 1 GiB of another process's memory.
+memchr = "2.8.4"
+# clipbait: secp256k1 and Base58 are hand-written over math/big in Go; this is big.Int.
+num-bigint = "0.4.8"
+windows = { version = "0.101.0", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_Memory", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_WindowsFilteringPlatform", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_Etw", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_EventLog", "Win32_System_GroupPolicy", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Rpc", "Win32_System_Services", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

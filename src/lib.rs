@@ -10,6 +10,7 @@ pub mod alerts;
 pub mod baits;
 pub mod canary;
 pub mod classify;
+pub mod clipbait;
 pub mod config;
 pub mod detect;
 pub mod etw;
