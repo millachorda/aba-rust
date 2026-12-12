@@ -102,7 +102,7 @@ El orden real de port sigue las dependencias del código, no las fases del plan:
 | `installer/aba.iss` | pendiente | Apuntar a binarios Rust |
 | `install.ps1` | pendiente | |
 | `internal/integration` (724 líneas de tests) | pendiente | |
-| Contrato con `aba-app.exe` | pendiente | Averiguar sin descompilar |
+| Contrato con `aba-app.exe` | en curso | Leído solo el código Go (sin tocar `aba-app.exe`): el Go de `b2bbf14` no nombra la ventana; solo `install.ps1` la descarga y `aba-app.off` la excluye. El contrato es lo que ya se porta igual: nombre de servicio `FileAccessMonitor`, controles 128 (`CheckNow`) y 129 (`Released`), rutas y JSON de `%ProgramData%\FileAccessMonitor` (`public\status.json` legible por todos, `alerts\*.json`, `state.json`, `config.json`), entrada "A Better Antivirus" en Apps instaladas y la salida de la CLI. Falta comprobarlo en la VM con la ventana real |
 
 ## Tests reescritos, no traducidos
 
