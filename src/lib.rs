@@ -12,5 +12,6 @@ pub mod logx;
 pub mod origin;
 pub mod paths;
 pub mod platform;
+pub mod procinfo;
 pub mod provenance;
 pub mod winsec;
