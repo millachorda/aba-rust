@@ -15,4 +15,5 @@ pub mod paths;
 pub mod platform;
 pub mod provenance;
 pub mod session;
+pub mod svcctl;
 pub mod winsec;
