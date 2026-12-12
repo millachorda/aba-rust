@@ -216,7 +216,12 @@ pub fn install_or_update(exe: &str) -> anyhow::Result<()> {
                 )?
             };
             let s = Handle(h);
-            set_description(&s, paths::SERVICE_DESCRIPTION)?;
+            if let Err(e) = set_description(&s, paths::SERVICE_DESCRIPTION) {
+                // As Go's mgr.CreateService: don't leave a half-configured service behind.
+                // SAFETY: plain Win32 call.
+                let _ = unsafe { DeleteService(s.0) };
+                return Err(e.into());
+            }
             s
         }
     };
