@@ -73,14 +73,14 @@ El orden real de port sigue las dependencias del código, no las fases del plan:
 | autopsy | 3203 | 1179 | portado | zip/tar/flate2. URL parse de Go a mano. IOC byte a byte con Go. `run_with_system_hooks` ignorado (VM) |
 | respond | 241 | 0 | portado | Todo toca WFP/procesos/servicio: solo test de lógica pura |
 | report | 474 | 337 | portado | Escapado de html/template a mano; golden trazado a mano: falta comparar con Go real en la VM |
-| notify | 1053 | 329 | pendiente | |
+| notify | 1053 | 329 | portado | Cliente HTTP propio con DialCache (sin proxy, como Go). SMTP a mano sobre native-tls (+timeout 20 s, Go no tiene). Popups/toasts bloqueados en tests; `toast_manual` ignorado |
 
 ## Fase 6: capa 5
 
 | Paquete | Líneas Go | Tests Go | Estado | Notas |
 |---|---:|---:|---|---|
 | engine | 2969 | 3195 | portado | 107 tests con `Ops` falso. Mapas Go→BTree (orden fijo). `process_details` sin test |
-| install | 1304 | 332 | pendiente | |
+| install | 1304 | 332 | portado | Registro de "Apps instaladas" y accesos directos idénticos a Go; tests en clave HKCU temporal. Pasos reales sin ejecutar (VM) |
 | doctor | 321 | 0 | portado | `Result`→`Finding`. `run`/`fix` sin ejecutar (tocan servicio y política de auditoría) |
 | update | 437 | 393 | pendiente | |
 
@@ -88,8 +88,8 @@ El orden real de port sigue las dependencias del código, no las fases del plan:
 
 | Paquete | Líneas Go | Tests Go | Estado | Notas |
 |---|---:|---:|---|---|
-| eswatch | 0 | 0 | pendiente | Stub: solo macOS en Go |
-| fanwatch | 0 | 0 | pendiente | Stub: solo Linux en Go |
+| eswatch | 0 | 0 | stub | No aplica: solo macOS |
+| fanwatch | 0 | 0 | stub | No aplica: solo Linux |
 | service | 2659 | 19 | pendiente | Sesión propia |
 | ui | 1856 | 532 | pendiente | `ratatui` + `crossterm` |
 | cli | 3641 | 204 | pendiente | Sesión propia; `clap` derive |
