@@ -5,7 +5,12 @@ Origen: `aba-go`, commit `b2bbf14`. Plan completo: `../aba-rust-PLAN.md`.
 Líneas Go aproximadas, solo lo que se porta: sin archivos `_darwin`, `_linux` ni con
 `//go:build !windows` o `darwin`. "Tests" son líneas de `_test.go`.
 
-Estados: `pendiente`, `en curso`, `hecho`, `stub` (solo la interfaz mínima que usan otros).
+Estados: `pendiente`, `en curso`, `portado` (tests unitarios en verde, sin probar en VM),
+`hecho` (además verificado en VM y en pruebas diferenciales), `stub` (solo la interfaz
+mínima que usan otros).
+
+El orden real de port sigue las dependencias del código, no las fases del plan: ver
+"Orden real de port" en `PORTING.md`.
 
 ## Fase 0: preparación
 
@@ -20,14 +25,14 @@ Estados: `pendiente`, `en curso`, `hecho`, `stub` (solo la interfaz mínima que 
 
 | Paquete | Líneas Go | Tests Go | Estado | Notas |
 |---|---:|---:|---|---|
-| paths | 176 | 38 | pendiente | |
-| platform | 52 | 0 | pendiente | |
-| provenance | 297 | 81 | pendiente | |
-| origin | 255 | 162 | pendiente | |
-| detect | 101 | 0 | pendiente | |
-| etw | 420 | 32 | pendiente | |
-| logx | 37 | 0 | pendiente | |
-| winsec | 383 | 14 | pendiente | |
+| paths | 176 | 38 | portado | `filepath.Clean`/`Join` de Go portados a mano (`clean_lexical`, `join`); `file_info` compartido con provenance |
+| platform | 52 | 0 | portado | `ErrUnsupported` es el tipo `Unsupported` |
+| provenance | 297 | 81 | portado | `Result` se llama `Provenance`. Tests de firma reales (cmd.exe) pasan |
+| origin | 255 | 162 | portado | `bplist.go` no se porta (solo macOS) |
+| detect | 101 | 0 | portado | `Access.time` es `Option<DateTime<Local>>` |
+| etw | 420 | 32 | portado | Structs del crate `windows`; el handler va a `Session::read` (trait `Handler`) en vez de campos `OnEvent`/`OnLost` |
+| logx | 37 | 0 | portado | `Printf` es `printf(format_args!)` o macro `logf!` |
+| winsec | 383 | 14 | portado | Tests de SACL y política de auditoría: solo lógica (necesitan admin) |
 
 ## Fase 2: capa 1
 
