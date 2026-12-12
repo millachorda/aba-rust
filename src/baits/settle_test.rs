@@ -7,8 +7,8 @@ use std::sync::Arc;
 use super::apply::{LEGACY_MARKERS, create_inner};
 use super::baits_test::*;
 use super::content::{Gen, gen_passwords_txt};
-use super::gofs::{base, dir, j};
 use super::*;
+use crate::gofs::{base, dir, j};
 use crate::paths;
 
 /// A bait the way the catalog's document baits are made: one file in d,

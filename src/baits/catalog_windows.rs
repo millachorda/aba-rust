@@ -3,10 +3,10 @@
 use std::sync::{Arc, LazyLock};
 
 use super::content::*;
-use super::gofs::j;
 use super::sqlite::{gen_cookies, gen_key4, gen_login_data, gen_moz_cookies};
 use super::*;
 use crate::config::UserInfo;
+use crate::gofs::j;
 use crate::paths;
 
 #[cfg(test)]

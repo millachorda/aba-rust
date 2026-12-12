@@ -14,9 +14,9 @@
 use std::collections::HashSet;
 use std::fs;
 
-use super::gofs::{dir, ext, from_slash, glob, j, match_pattern, rel, to_slash};
 use super::*;
 use crate::config::UserInfo;
+use crate::gofs::{dir, ext, from_slash, glob, j, match_pattern, rel, to_slash};
 use crate::paths;
 
 // Kinds of real store, for what to do about one that was read.

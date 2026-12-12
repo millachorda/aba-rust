@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fs;
 
-use super::gofs::{ext, j, read_dir};
+use crate::gofs::{ext, j, read_dir};
 use crate::paths;
 
 /// CleanRecent deletes Recent-files shortcuts (.lnk) that point at baits.

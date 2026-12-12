@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 
 use super::baits_test::*;
-use super::gofs::j;
 use super::stores::match_rel;
 use super::*;
+use crate::gofs::j;
 
 fn store_user() -> (TempDir, UserInfo) {
     let home = temp_dir();

@@ -23,12 +23,12 @@ fn vol_len(p: &str) -> usize {
 }
 
 /// `filepath.Join`.
-pub(crate) fn j(parts: &[&str]) -> String {
+pub fn j(parts: &[&str]) -> String {
     paths::join(parts)
 }
 
 /// `filepath.Dir`.
-pub(crate) fn dir(p: &str) -> String {
+pub fn dir(p: &str) -> String {
     let vol = vol_len(p);
     let b = p.as_bytes();
     let mut i = b.len();
@@ -43,7 +43,7 @@ pub(crate) fn dir(p: &str) -> String {
 }
 
 /// `filepath.Base`.
-pub(crate) fn base(p: &str) -> String {
+pub fn base(p: &str) -> String {
     if p.is_empty() {
         return ".".into();
     }
@@ -61,7 +61,7 @@ pub(crate) fn base(p: &str) -> String {
 }
 
 /// `filepath.Ext`.
-pub(crate) fn ext(p: &str) -> String {
+pub fn ext(p: &str) -> String {
     for (i, c) in p.char_indices().rev() {
         if c == '\\' || c == '/' {
             break;
@@ -74,12 +74,12 @@ pub(crate) fn ext(p: &str) -> String {
 }
 
 /// `filepath.ToSlash`.
-pub(crate) fn to_slash(p: &str) -> String {
+pub fn to_slash(p: &str) -> String {
     p.replace('\\', "/")
 }
 
 /// `filepath.FromSlash`.
-pub(crate) fn from_slash(p: &str) -> String {
+pub fn from_slash(p: &str) -> String {
     p.replace('/', "\\")
 }
 
@@ -88,7 +88,7 @@ fn same_word(a: &str, b: &str) -> bool {
 }
 
 /// `filepath.Rel` for Windows.
-pub(crate) fn rel(basepath: &str, targpath: &str) -> Option<String> {
+pub fn rel(basepath: &str, targpath: &str) -> Option<String> {
     let (bv, tv) = (vol_len(basepath), vol_len(targpath));
     let base_c = paths::clean_lexical(basepath);
     let targ_c = paths::clean_lexical(targpath);
@@ -152,7 +152,7 @@ pub(crate) fn rel(basepath: &str, targpath: &str) -> Option<String> {
 
 /// `filepath.Match` on Windows: `\` is the separator, never an escape.
 /// `None` is `ErrBadPattern`.
-pub(crate) fn match_pattern(pattern: &str, name: &str) -> Option<bool> {
+pub fn match_pattern(pattern: &str, name: &str) -> Option<bool> {
     let mut pattern: Vec<char> = pattern.chars().collect();
     let mut name: Vec<char> = name.chars().collect();
     'outer: while !pattern.is_empty() {
@@ -312,7 +312,7 @@ fn has_meta(p: &str) -> bool {
 
 /// `filepath.Glob`: errors (a bad pattern) give no matches, as Go's callers
 /// here ignore them.
-pub(crate) fn glob(pattern: &str) -> Vec<String> {
+pub fn glob(pattern: &str) -> Vec<String> {
     glob_depth(pattern, 0).unwrap_or_default()
 }
 
@@ -384,7 +384,7 @@ fn glob_in(d: &str, pattern: &str, mut m: Vec<String>) -> Option<Vec<String>> {
 }
 
 /// `os.ReadDir`: (name, is a folder) sorted by name; empty on error.
-pub(crate) fn read_dir(d: &str) -> Option<Vec<(String, bool)>> {
+pub fn read_dir(d: &str) -> Option<Vec<(String, bool)>> {
     let rd = fs::read_dir(d).ok()?;
     let mut out: Vec<(String, bool)> = rd
         .flatten()
@@ -400,7 +400,7 @@ pub(crate) fn read_dir(d: &str) -> Option<Vec<(String, bool)>> {
 }
 
 /// `filepath.Walk`, with errors skipped (every caller here ignores them).
-pub(crate) fn walk(root: &str, f: &mut dyn FnMut(&str, &fs::Metadata)) {
+pub fn walk(root: &str, f: &mut dyn FnMut(&str, &fs::Metadata)) {
     let Ok(md) = fs::symlink_metadata(root) else {
         return;
     };

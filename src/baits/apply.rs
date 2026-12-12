@@ -10,9 +10,9 @@ use chrono::{DateTime, Local, TimeDelta};
 
 use super::blend_windows::*;
 use super::content::{Gen, rint};
-use super::gofs::{dir, j, read_dir, walk};
 use super::*;
 use crate::config::{BaitFile, BaitState, State, UserInfo};
+use crate::gofs::{dir, j, read_dir, walk};
 use crate::paths;
 
 /// legacyMarkers identify baits planted by the original PowerShell honeypot

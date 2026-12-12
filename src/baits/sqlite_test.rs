@@ -5,8 +5,8 @@ use std::fs;
 
 use super::baits_test::temp_dir;
 use super::content::Gen;
-use super::gofs::j;
 use super::sqlite::*;
+use crate::gofs::j;
 
 type Make = fn(&Gen) -> Vec<u8>;
 

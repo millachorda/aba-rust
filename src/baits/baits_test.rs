@@ -10,10 +10,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::catalog_windows::TEST_PF;
 use super::content::*;
-use super::gofs::{dir, j};
 use super::sqlite::gen_login_data;
 use super::*;
 use crate::config::{BaitFile, BaitState, UserInfo, new_state};
+use crate::gofs::{dir, j};
 
 /// A temporary folder, deleted when dropped (Go: t.TempDir()).
 pub(super) struct TempDir(pub String);

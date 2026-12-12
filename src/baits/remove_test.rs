@@ -7,9 +7,9 @@ use std::time::Duration;
 use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 
 use super::baits_test::*;
-use super::gofs::j;
 use super::*;
 use crate::config::{BaitFile, BaitState};
+use crate::gofs::j;
 
 /// plant writes a file and returns it as a file ABA created, unchanged since.
 fn plant(path: &str) -> BaitFile {

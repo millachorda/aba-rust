@@ -7,9 +7,9 @@ use std::io::Write;
 use super::baits_test::*;
 use super::catalog_windows::pf;
 use super::content::Gen;
-use super::gofs::{base, dir, j};
 use super::*;
 use crate::config::BaitState;
+use crate::gofs::{base, dir, j};
 
 /// realBrowser makes u look like someone who uses Chrome: the program in
 /// Program Files and a User Data folder with the given profiles registered.

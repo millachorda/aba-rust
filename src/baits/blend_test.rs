@@ -14,9 +14,9 @@ use super::apply::{LEGACY_EMPTY_DB, age_file, age_tree};
 use super::baits_test::*;
 use super::blend_windows::{indexed_like_folder, set_times};
 use super::catalog_windows::pf;
-use super::gofs::{base, dir, j, walk};
 use super::*;
 use crate::config::BaitState;
+use crate::gofs::{base, dir, j, walk};
 
 /// Creating "Discord\Update.exe" takes no admin rights. An empty or unsigned
 /// file there used to make ABA retire its Discord decoy within five minutes:

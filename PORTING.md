@@ -15,7 +15,8 @@ Reglas fijas para todos los módulos. Si un paquete necesita saltarse una, se ap
 
 ## Tipos
 
-- Rutas: `String` / `&str`, igual que el Go. `paths::join` y `paths::clean_lexical` son
+- Rutas: `String` / `&str`, igual que el Go. `crate::gofs` tiene `filepath.Dir/Base/Ext/Rel/
+  Match/Glob/Walk` de Go (`gofs::j` es `Join`): usarlo en vez de escribir copias. `paths::join` y `paths::clean_lexical` son
   `filepath.Join` y `filepath.Clean` de Go para Windows, portados a mano.
 - Errores: `anyhow::Result` donde el Go devuelve `error` con `%w`. Los errores Win32 son
   `windows::core::Error`, que se pueden bajar con `downcast_ref` (el `errors.Is` de Go).

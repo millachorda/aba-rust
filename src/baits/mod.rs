@@ -12,7 +12,7 @@ mod apply;
 mod blend_windows;
 mod catalog_windows;
 mod content;
-mod gofs;
+
 mod recent;
 mod sqlite;
 mod stores;
@@ -32,9 +32,9 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use crate::config::{BaitConfig, Config, UserInfo};
+use crate::gofs::{base, dir, glob, j, read_dir, rel, to_slash};
 use crate::{paths, provenance};
 use content::*;
-use gofs::{base, dir, glob, j, read_dir, rel, to_slash};
 
 #[cfg(test)]
 mod baits_test;
@@ -600,7 +600,7 @@ fn firefox_profiles(root: &str) -> HashSet<String> {
         .split('\n')
     {
         if let Some(v) = line.trim().strip_prefix("Path=") {
-            out.insert(base(&gofs::from_slash(v)));
+            out.insert(base(&crate::gofs::from_slash(v)));
         }
     }
     out

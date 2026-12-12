@@ -21,7 +21,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::core::HSTRING;
 
-use super::gofs::dir;
+use crate::gofs::dir;
 use crate::winsec;
 
 /// SetTripwire puts the tripwire on a bait file. Requires admin.
