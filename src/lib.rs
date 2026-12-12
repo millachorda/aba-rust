@@ -32,6 +32,7 @@ pub mod procinfo;
 pub mod provenance;
 pub mod recorder;
 pub mod report;
+pub mod respond;
 pub mod session;
 pub mod svcctl;
 pub mod trust;
