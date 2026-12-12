@@ -371,7 +371,11 @@ pub struct Config {
     pub version: i64,
     #[serde(rename = "user", deserialize_with = "null_default")]
     pub user: UserInfo,
-    #[serde(rename = "baits", deserialize_with = "null_default")]
+    #[serde(
+        rename = "baits",
+        deserialize_with = "null_default",
+        serialize_with = "crate::gojson::nil_if_empty"
+    )]
     pub baits: Vec<BaitConfig>,
     #[serde(rename = "preset")]
     pub preset: String,
