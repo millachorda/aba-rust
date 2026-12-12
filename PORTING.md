@@ -47,6 +47,9 @@ Reglas fijas para todos los módulos. Si un paquete necesita saltarse una, se ap
   Seguridad) llevan `#[ignore = "VM only"]`. **Nunca** se ejecutan en el PC del usuario:
   ahí está activo el ABA Go, que congela lo que toca sus cebos. `ci.ps1` no pasa
   `--ignored`.
+- No escribir enteros en el código tokens de bots de Telegram, webhooks de Discord ni otras
+  firmas típicas de stealers: Windows Defender puso en cuarentena un binario de test por eso.
+  Montarlos en tiempo de ejecución (`format!` con trozos).
 - Tests que necesitan admin y no tocan nada de lo anterior: `#[ignore = "admin"]`.
 - Un test Go reescrito (no traducido 1:1) se apunta en `PORT-STATUS.md`.
 
