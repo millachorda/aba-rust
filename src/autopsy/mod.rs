@@ -65,7 +65,7 @@ use std::fs::File;
 use std::io::Read;
 use std::sync::Arc;
 
-use chrono::{DateTime, Local, TimeDelta};
+use chrono::{DateTime, Local, TimeDelta, TimeZone};
 
 use crate::alerts::{self, Autopsy, FileSeen, StoreRead};
 use crate::baits::{self, Store};
@@ -265,8 +265,15 @@ pub fn run(c: Case, h: &Hooks) -> Autopsy {
         std::thread::sleep(h.settle);
     }
     let to = Local::now();
-    // Go looks back from its zero time when it has no bait time: here, from now.
-    let look_back = c.bait_at.unwrap_or(to) - TimeDelta::minutes(10);
+    // With no bait time Go subtracts 10 minutes from its zero time (year 1):
+    // in effect "since ever". Same here.
+    let look_back = match c.bait_at {
+        Some(t) => t - TimeDelta::minutes(10),
+        None => Local
+            .with_ymd_and_hms(1, 1, 1, 0, 0, 0)
+            .earliest()
+            .unwrap_or(to),
+    };
 
     // Who it is: the processes, and when the first of them started.
     let mut members: Vec<recorder::Member> = Vec::new();
