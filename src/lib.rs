@@ -6,6 +6,7 @@
 // One module per Go package under `internal/`. Modules are added as they are
 // ported, following the layer order in PORT-STATUS.md.
 
+pub mod canary;
 pub mod config;
 pub mod detect;
 pub mod etw;
