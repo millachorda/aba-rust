@@ -40,12 +40,14 @@ mod keeper_windows_test;
 mod wallet_test;
 
 pub use fake_windows::run_fake_clipper;
-pub use guard_windows::{Finding, Guard, Skipped, TestResult};
+pub use guard_windows::{
+    AsUserFn, CandidatesFn, Finding, Guard, LastInputFn, LogFn, NewBaitFn, Skipped, TestResult,
+};
 pub use keeper_windows::run_keeper;
 pub use record::{keys_from_seed, lookup, record_file};
 pub use release_windows::free_from_frozen;
 pub use suspects_windows::{idle_time, suspects};
-pub use wallet::{Keys, new_seed};
+pub use wallet::{Keys, RecordFn, new_seed};
 
 use keccak::keccak256;
 #[cfg(test)]

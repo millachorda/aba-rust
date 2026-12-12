@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::System::SystemInformation::{GetSystemWindowsDirectoryW, GetTickCount};
+use windows::Win32::System::SystemInformation::{GetTickCount, GetWindowsDirectoryW};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
 use crate::{classify, paths, procinfo, provenance};
@@ -18,7 +18,7 @@ fn session_of(pid: u32) -> Option<u32> {
 fn windows_dir() -> String {
     let mut buf = [0u16; 260];
     // SAFETY: valid buffer.
-    let n = unsafe { GetSystemWindowsDirectoryW(Some(&mut buf)) } as usize;
+    let n = unsafe { GetWindowsDirectoryW(Some(&mut buf)) } as usize;
     if n == 0 || n > buf.len() {
         return String::new();
     }

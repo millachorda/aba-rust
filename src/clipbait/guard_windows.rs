@@ -225,7 +225,7 @@ pub struct Guard {
     pub as_user: Option<AsUserFn>,
 
     /// Tests: put the thread on a private desktop.
-    pub(super) on_thread: Option<Box<dyn FnOnce() -> anyhow::Result<()> + Send>>,
+    pub(super) on_thread: Option<Box<dyn FnOnce() -> anyhow::Result<()> + Send + Sync>>,
     running: Option<Running>,
 }
 
@@ -408,6 +408,12 @@ impl Guard {
     }
 }
 
+// Its methods may be called from any thread.
+const _: fn() = || {
+    fn send_sync<T: Send + Sync>() {}
+    send_sync::<Guard>();
+};
+
 impl Drop for Running {
     fn drop(&mut self) {
         self.done.store(true, Ordering::SeqCst);
@@ -425,7 +431,7 @@ impl Drop for Running {
 /// copies something next waits for its window to answer.
 fn guard_loop(
     cfg: Cfg,
-    on_thread: Option<Box<dyn FnOnce() -> anyhow::Result<()> + Send>>,
+    on_thread: Option<Box<dyn FnOnce() -> anyhow::Result<()> + Send + Sync>>,
     wake: Arc<OwnedHandle>,
     done: Arc<AtomicBool>,
     jobs: mpsc::Receiver<Job>,

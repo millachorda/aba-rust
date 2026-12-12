@@ -27,7 +27,7 @@ pub fn free_from_frozen(frozen: &[u32]) -> anyhow::Result<String> {
 /// a private desktop) prepares first.
 pub(super) fn free_from_frozen_with(
     frozen: &[u32],
-    on_thread: Option<Box<dyn FnOnce() -> anyhow::Result<()> + Send>>,
+    on_thread: Option<Box<dyn FnOnce() -> anyhow::Result<()> + Send + Sync>>,
 ) -> anyhow::Result<String> {
     let frozen = frozen.to_vec();
     std::thread::spawn(move || {

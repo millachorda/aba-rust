@@ -33,6 +33,31 @@ fn ripemd160_vectors() {
     }
 }
 
+/// Known answers, from Python's `hmac` module.
+#[test]
+fn hmac_and_key_derivation() {
+    use super::wallet::hmac_sha256;
+    let h = |k: &[u8], m: &[u8]| hex_encode(&hmac_sha256(k, m));
+    assert_eq!(
+        h(b"key", b"The quick brown fox jumps over the lazy dog"),
+        "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+    );
+    // A key longer than a block is hashed first.
+    assert_eq!(
+        h(&[b'k'; 100], b"hello"),
+        "3fd578d761a4f6703009e92d2e8a0aea22ab9ab50d4ad250dc95d8c369dec3f5"
+    );
+    // The key behind a bait: what the Go ABA derives for the same seed.
+    let k = Keys {
+        seed: (0..32).collect(),
+        record: None,
+    };
+    assert_eq!(
+        hex_encode(&pad32(&k.private(&BITCOIN, 7))),
+        "440e2f49c45f59482853cbfb5782a0838435e38173c974a31353d904d7acd952"
+    );
+}
+
 /// The key 1, whose public key is the curve's generator: its addresses are
 /// published everywhere (BIP 173 has the segwit one).
 #[test]

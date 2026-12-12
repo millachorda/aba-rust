@@ -17,13 +17,13 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, 
 pub(super) fn holds(pid: u32, needles: &[&str]) -> bool {
     const CHUNK: usize = 1 << 20;
     const MAX_SCAN: usize = 1 << 30;
-    let mut pats: Vec<Vec<u8>> = Vec::new();
+    let mut pats: Vec<memchr::memmem::Finder<'static>> = Vec::new();
     let mut longest = 0;
     for n in needles.iter().filter(|n| !n.is_empty()) {
         let u16: Vec<u8> = n.encode_utf16().flat_map(u16::to_le_bytes).collect();
         longest = longest.max(u16.len());
-        pats.push(n.as_bytes().to_vec());
-        pats.push(u16);
+        pats.push(memchr::memmem::Finder::new(n.as_bytes()).into_owned());
+        pats.push(memchr::memmem::Finder::new(&u16).into_owned());
     }
     if pats.is_empty() {
         return false;
@@ -74,10 +74,7 @@ pub(super) fn holds(pid: u32, needles: &[&str]) -> bool {
                     )
                 };
                 let data = &buf[..got];
-                if pats
-                    .iter()
-                    .any(|p| data.windows(p.len()).any(|w| w == p.as_slice()))
-                {
+                if pats.iter().any(|p| p.find(data).is_some()) {
                     break 'scan true;
                 }
                 scanned += got;
