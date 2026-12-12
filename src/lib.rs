@@ -11,6 +11,7 @@ pub mod detect;
 pub mod etw;
 pub mod gojson;
 pub mod logx;
+pub mod minertrap;
 pub mod netguard;
 pub mod origin;
 pub mod paths;
