@@ -17,6 +17,7 @@ pub mod evtlog;
 pub mod gofs;
 pub mod gojson;
 pub mod httpx;
+pub mod instant;
 pub mod logx;
 pub mod minertrap;
 pub mod netguard;
