@@ -6,8 +6,8 @@ use anyhow::Context;
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
-use super::gojson::{gotime, null_default};
 use super::{protect, write_json_atomic};
+use crate::gojson::{gotime, null_default};
 use crate::paths;
 
 /// State is runtime state owned by the service, also updated by the elevated

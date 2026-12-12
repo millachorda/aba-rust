@@ -10,9 +10,9 @@
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
-use super::gojson::{gotime, null_default};
 use super::{BaitState, BlockedProgram, FrozenProcess, HealthItem, Isolation, State, UpdateStatus};
 use super::{Config, protect, write_json_atomic};
+use crate::gojson::{gotime, null_default};
 use crate::paths;
 
 /// Public is what the dashboard shows without admin rights. No paths, no bait
@@ -255,7 +255,7 @@ mod tests {
 
         cfg.learning_until = Some(Local::now() + chrono::Duration::hours(48));
         let p = make_public(&cfg, Some(&st), "v9.9.9", 7, 2);
-        let b = gojson::marshal(&p).unwrap();
+        let b = crate::gojson::marshal(&p).unwrap();
         // Nor how ABA would respond: "alerts only" or "learning" would tell a
         // stealer that nothing stops it.
         for secret in [

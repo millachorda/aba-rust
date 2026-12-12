@@ -25,6 +25,10 @@ Reglas fijas para todos los módulos. Si un paquete necesita saltarse una, se ap
 - JSON: cada `json:"x,omitempty"` de Go es `#[serde(rename = "x",
   skip_serializing_if = ...)]`. Estos archivos son el contrato con `aba-app.exe` y con
   las pruebas diferenciales. Ojo: Go escapa `<`, `>` y `&` en JSON y `serde_json` no.
+- Usar `crate::gojson` para JSON compatible con Go: `#[serde(with = "crate::gojson::gotime")]`
+  en cada `time.Time`, `gojson::marshal`/`marshal_indent` al escribir (escapa `<>&` como Go),
+  `deserialize_with = "crate::gojson::null_default"` en slices/mapas, `BTreeMap` para mapas
+  (Go ordena las claves).
 - Structs FFI: los del crate `windows` (`WINTRUST_DATA`, `EVENT_RECORD`...), no copias a
   mano. Solo se declaran a mano si el crate no los trae.
 

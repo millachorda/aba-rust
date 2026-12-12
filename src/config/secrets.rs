@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::gojson::{self, null_default};
 use super::{protect, write_file_atomic};
+use crate::gojson::null_default;
 use crate::paths;
 
 /// Secrets hold credentials for phone alerts and canary tokens. The file is
@@ -183,7 +183,7 @@ pub fn save_secrets(s: &Secrets) -> anyhow::Result<()> {
 }
 
 fn save_secrets_to(path: &str, s: &Secrets) -> anyhow::Result<()> {
-    let plain = gojson::marshal(s)?;
+    let plain = crate::gojson::marshal(s)?;
     let enc = protect::protect(plain.as_bytes())?;
     write_file_atomic(path, protect::base64_encode(&enc)?.as_bytes())
 }

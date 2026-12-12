@@ -2,7 +2,6 @@
 //! read and written safely by the service (SYSTEM) and the elevated CLI at the
 //! same time (Go: `internal/config`).
 
-mod gojson;
 mod protect;
 mod public;
 mod secrets;
@@ -21,8 +20,8 @@ use anyhow::{Context, bail};
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::gojson::{gotime, null_default};
 use crate::{paths, platform};
-use gojson::{gotime, null_default};
 
 /// Tier is how suspicious a reader is. A string in Go (`type Tier string`), so
 /// any value read from JSON survives.
@@ -567,7 +566,7 @@ impl std::error::Error for ErrNotInstalled {}
 /// writeJSONAtomic writes v to path via a temp file + rename so readers never
 /// see a half-written file.
 fn write_json_atomic<T: Serialize>(path: &str, v: &T) -> anyhow::Result<()> {
-    write_file_atomic(path, gojson::marshal_indent(v)?.as_bytes())
+    write_file_atomic(path, crate::gojson::marshal_indent(v)?.as_bytes())
 }
 
 fn write_file_atomic(path: &str, b: &[u8]) -> anyhow::Result<()> {
