@@ -12,6 +12,7 @@ pub mod etw;
 pub mod gojson;
 pub mod logx;
 pub mod netguard;
+pub mod netrec;
 pub mod origin;
 pub mod paths;
 pub mod platform;
