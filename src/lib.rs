@@ -25,6 +25,7 @@ pub mod paths;
 pub mod platform;
 pub mod procinfo;
 pub mod provenance;
+pub mod recorder;
 pub mod session;
 pub mod svcctl;
 pub mod trust;
