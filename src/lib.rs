@@ -26,6 +26,7 @@ pub mod logx;
 pub mod minertrap;
 pub mod netguard;
 pub mod netrec;
+pub mod notify;
 pub mod origin;
 pub mod paths;
 pub mod platform;
