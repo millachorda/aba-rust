@@ -561,10 +561,13 @@ impl App {
                 });
         }
 
+        // A short window: less margin above and below, so it all still fits.
+        let short = ui.available_height() < 640.0 + 48.0;
+        let m = Margin::symmetric(24, if short { 16 } else { 24 });
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(p.bg).inner_margin(Margin::same(24)))
+            .frame(Frame::new().fill(p.bg).inner_margin(m))
             .show(ui, |ui| {
-                COMPACT.with(|c| c.set(ui.available_height() < 640.0));
+                COMPACT.with(|c| c.set(short));
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -997,6 +1000,11 @@ impl App {
         });
         ui.label(RichText::new(when).color(p.dim));
         ui.add_space(8.0);
+        // A bar that's always there, so "more below" never hides.
+        ui.spacing_mut().scroll = egui::style::ScrollStyle {
+            dormant_handle_opacity: 1.0,
+            ..egui::style::ScrollStyle::solid()
+        };
         let out = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
@@ -1038,11 +1046,9 @@ impl App {
             });
         // More below: the last lines fade out instead of being cut.
         let r = out.inner_rect;
-        if out.state.offset.y + r.height() < out.content_size.y - 1.0 {
-            let fade = egui::Rect::from_min_max(
-                egui::pos2(r.left(), r.bottom() - 24.0),
-                egui::pos2(r.right() - ui.spacing().scroll.bar_width - 4.0, r.bottom()),
-            );
+        if out.state.clamped_offset().y + r.height() < out.content_size.y - 1.0 {
+            let fade =
+                egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 24.0), r.right_bottom());
             let mut mesh = egui::Mesh::default();
             let clear = p.surface.gamma_multiply(0.0);
             mesh.colored_vertex(fade.left_top(), clear);
@@ -1329,11 +1335,10 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
     };
     let iso = st.and_then(|s| s.isolation.as_ref());
     let baits_ok = total > 0 && healthy == total;
-    let held = [
-        (frozen > 0).then(|| format!("{frozen} frozen")),
-        (cut > 0).then(|| format!("{cut} internet cut")),
-    ];
-    let held: Vec<String> = held.into_iter().flatten().collect();
+    let held: Vec<&str> = [(frozen > 0, "frozen"), (cut > 0, "internet cut")]
+        .into_iter()
+        .filter_map(|(on, w)| on.then_some(w))
+        .collect();
     let items: [(&str, Color32, String, String, &str); 3] = [
         (
             if baits_ok { I_CHECK } else { I_WARN },
@@ -1346,14 +1351,13 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
             I_BLOCK,
             if stopped > 0 { p.info } else { p.dim },
             match stopped {
-                0 => "None".into(),
-                1 => "1 program".into(),
-                n => format!("{n} programs"),
+                0 => "None stopped".into(),
+                n => format!("{n} stopped"),
             },
             if held.is_empty() {
-                "Stopped now".into()
+                "Programs held right now".into()
             } else {
-                format!("Stopped now · {}", held.join(" · "))
+                held.join(" · ")
             },
             "Programs ABA is holding right now: frozen, or with their internet cut.",
         ),
@@ -1451,13 +1455,25 @@ fn decoys(ui: &mut Ui, d: &StatusData) {
             return;
         }
         ui.add_space(2.0);
-        // A short window shows two and "+N more", which opens the rest.
+        // A short window names two and "+N more", which opens the rest.
         let key = ui.make_persistent_id("decoys-all");
         let all = !compact() || ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(false);
-        let shown = if all { live.len() } else { live.len().min(2) };
+        if !all && live.len() > 2 {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(format!("{}, {}", live[0].name, live[1].name)).small());
+                let r = ui
+                    .link(RichText::new(format!("+{} more", live.len() - 2)).small())
+                    .on_hover_text("Show every decoy");
+                focus_ring(ui, &r, 4);
+                if r.clicked() {
+                    ui.data_mut(|m| m.insert_temp(key, true));
+                }
+            });
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            for b in &live[..shown] {
+            for b in &live {
                 let ok = b.status == "ok";
                 let mut job = egui::text::LayoutJob::default();
                 let mut f =
@@ -1481,13 +1497,6 @@ fn decoys(ui: &mut Ui, d: &StatusData) {
                     })
                     .response
                     .on_hover_text(if ok { "In place" } else { "Missing or changed" });
-            }
-            if shown < live.len() {
-                let r = ui.link(format!("+{} more", live.len() - shown));
-                focus_ring(ui, &r, 4);
-                if r.clicked() {
-                    ui.data_mut(|m| m.insert_temp(key, true));
-                }
             }
         });
     });
