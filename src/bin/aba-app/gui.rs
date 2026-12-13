@@ -1104,24 +1104,25 @@ impl App {
     fn detail(&mut self, ui: &mut Ui, a: &Alert, now: DateTime<Local>) {
         let p = Pal::of(ui);
         let tc = p.tier(&a.tier);
-        // The pill and the 32 px close button share one centre line.
-        let head = vec2(ui.available_width(), 32.0);
-        ui.allocate_ui_with_layout(head, Layout::left_to_right(egui::Align::Center), |ui| {
-            chip(ui, app::tier_word(&a.tier), tc);
-            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                let r = ui
-                    .add(
-                        egui::Button::new(icon(I_CROSS, 14.0, p.text))
-                            .frame(false)
-                            .min_size(vec2(32.0, 32.0)),
-                    )
-                    .on_hover_text("Close (Esc)");
-                focus_ring(ui, &r, 4);
-                if r.clicked() {
-                    self.selected = None;
-                }
-            });
-        });
+        // The pill, then the 32 px close button put on the pill's centre line.
+        let pill = ui
+            .horizontal(|ui| chip(ui, app::tier_word(&a.tier), tc))
+            .inner
+            .rect;
+        let at = egui::Rect::from_center_size(
+            egui::pos2(ui.max_rect().right() - 16.0, pill.center().y),
+            vec2(32.0, 32.0),
+        );
+        let r = ui
+            .put(
+                at,
+                egui::Button::new(icon(I_CROSS, 14.0, p.text)).frame(false),
+            )
+            .on_hover_text("Close (Esc)");
+        focus_ring(ui, &r, 4);
+        if r.clicked() {
+            self.selected = None;
+        }
         ui.add_space(4.0);
         // Lines of even length: no word left alone on the last one.
         let font = semibold(20.0);
@@ -1132,12 +1133,11 @@ impl App {
             .size()
             .x;
         let lines = (one / max).ceil().max(1.0);
-        let mut job = egui::text::LayoutJob::single_section(
-            a.title.clone(),
-            egui::TextFormat::simple(font, p.text),
-        );
-        job.wrap.max_width = (one / lines + 24.0).min(max);
-        ui.add(egui::Label::new(job));
+        let w = (one / lines + 24.0).min(max);
+        ui.allocate_ui_with_layout(vec2(w, 0.0), Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_max_width(w);
+            ui.add(egui::Label::new(RichText::new(&a.title).font(font)).wrap());
+        });
         let when = a.time.map_or(String::new(), |t| {
             format!("{} ({})", t.format("%a %-d %b %Y, %H:%M"), app::ago(t, now))
         });
