@@ -91,7 +91,7 @@ El orden real de port sigue las dependencias del código, no las fases del plan:
 | eswatch | 0 | 0 | stub | No aplica: solo macOS |
 | fanwatch | 0 | 0 | stub | No aplica: solo Linux |
 | service | 2659 | 19 | portado | SCM con `windows` crate (controles 128/129). `SvcOps` con `Weak<Server>` (sin ciclos). Pánicos de hilos `safe` registrados; pánico del bucle principal = salida 1 (recuperación SCM). `Version` vía `set_version`. Sin deadline de 15 min/2 min en actualizaciones (timeout httpx 5 min). Nada ejecutado: VM. RAM en reposo sin medir |
-| ui | 1856 | 532 | pendiente | `ratatui` + `crossterm` |
+| ui | 1856 | 532 | portado | crossterm solo (sin ratatui: las pantallas de Go son strings, los tests los comparan). `form.rs` sustituye huh (sin equivalente Go). Detalles de lipgloss/huh de memoria: maquetación exacta sin comparar con Go. `drive` reescrito sin pausas; mitad del test sin admin ignorada (VM) |
 | cli | 3641 | 204 | pendiente | Sesión propia; `clap` derive |
 | cmd/aba | 19 | 0 | pendiente | `src/main.rs` |
 
