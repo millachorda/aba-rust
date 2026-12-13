@@ -61,7 +61,8 @@ pub(crate) fn set_times(
 }
 
 fn from_filetime(ft: FILETIME) -> DateTime<Local> {
-    let t = ((ft.dwHighDateTime as i64) << 32 | ft.dwLowDateTime as i64) - 116_444_736_000_000_000;
+    let t = ((ft.dwHighDateTime as i64) << 32 | ft.dwLowDateTime as i64)
+        .wrapping_sub(116_444_736_000_000_000);
     // Saturating: a FILETIME before 1677 or after 2262 doesn't fit in i64 nanoseconds.
     DateTime::from_timestamp_nanos(t.saturating_mul(100)).with_timezone(&Local)
 }
@@ -177,6 +178,7 @@ mod tests {
             (0, 1),
             (u32::MAX, u32::MAX),
             (0x7FFF_FFFF, u32::MAX),
+            (0x8000_0000, 0),
         ] {
             let t = from_filetime(FILETIME {
                 dwLowDateTime: lo,
