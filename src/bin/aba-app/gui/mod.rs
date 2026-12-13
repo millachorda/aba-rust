@@ -61,6 +61,8 @@ pub struct App {
     report_from: Screen,
     msg: Option<Msg>,
     frames: u32,
+    /// For which alert `trust::rule` found a safe permanent rule.
+    mine: Option<(String, bool)>,
     /// The app starts at sign-in (None: unknown).
     autostart: Option<bool>,
 }
@@ -76,6 +78,7 @@ impl App {
             report_from: Screen::Home,
             msg: None,
             frames: 0,
+            mine: None,
             autostart,
         }
     }

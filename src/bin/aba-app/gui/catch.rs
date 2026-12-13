@@ -235,7 +235,16 @@ impl App {
         }
 
         // The answers.
-        let answers = view::answers(a);
+        // trust::rule may fingerprint the file: once per alert, not per frame.
+        let mine = match &self.mine {
+            Some((id, m)) if *id == a.id => *m,
+            _ => {
+                let m = aba::trust::rule(a).1.is_empty();
+                self.mine = Some((a.id.clone(), m));
+                m
+            }
+        };
+        let answers = view::answers(a, mine);
         let mut x = 152.0;
         for (i, ans) in answers.iter().enumerate() {
             let kind = if ans.primary {
@@ -894,7 +903,11 @@ fn report_timeline(ui: &Ui, g: &G, card: Rect, tl: &[Moment], a: &Alert, cut: bo
     let free: Vec<&Moment> = tl.iter().filter(|m| m.mark != Mark::Frozen).collect();
     let col_w = (split - card.left() - g.l(28.0)) / free.len().max(1) as f32;
     let col = |ui: &Ui, x: f32, m: &Moment| {
-        let c = mark_colour(p, m.mark);
+        // In the full report a send stands out (amber, like its arrow).
+        let c = match m.mark {
+            Mark::Sent => p.amber,
+            k => mark_colour(p, k),
+        };
         let tr = Rect::from_min_size(pos2(x, ly - g.l(28.0)), vec2(g.l(56.0), g.l(56.0)));
         ui.painter().rect_filled(tr, g.cr(14.0), p.raised);
         ui.painter().rect_stroke(

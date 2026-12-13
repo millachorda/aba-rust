@@ -681,6 +681,10 @@ pub fn demo(limited: bool, quiet: bool, now: DateTime<Local>) -> StatusData {
     ];
     a.latency_ms = 120;
     a.instant = true;
+    if let Some(p) = a.process.as_mut() {
+        // A made-up fingerprint, so "It's mine" can pin this exact file.
+        p.sha256 = "9f2c4e7a1b3d5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4".into();
+    }
     a.verdict.reasons = vec![
         "Not signed by anyone, and started from your Downloads folder.".into(),
         "Read a browser's real cookies, which only that browser does.".into(),

@@ -100,10 +100,25 @@ fn seconds_read_like_the_screens() {
 #[test]
 fn answers_offer_unfreeze_and_its_mine_only_when_safe() {
     let (a, _) = caught();
+    let mine = |a: &Alert| crate::trust::rule(a).1.is_empty();
+    let answers = |a: &Alert| super::answers(a, mine(a));
     let labels = |a: &Alert| answers(a).iter().map(|x| x.label).collect::<Vec<_>>();
-    // Unsigned: no safe permanent rule, so no "It's mine".
-    assert_eq!(labels(&a), ["Kill it", "Unfreeze once"]);
-    let x = answers(&a);
+    // Unsigned but fingerprinted: "It's mine" pins this exact file.
+    assert_eq!(labels(&a), ["Kill it", "Unfreeze once", "It's mine"]);
+    assert!(answers(&a)[2].hint.contains("exact file"));
+    assert_eq!(
+        answers_hint(&answers(&a)),
+        "\u{201c}Unfreeze once\u{201d} lets it run this one time. \u{201c}It's mine\u{201d} trusts it from now on."
+    );
+    // No safe rule: no "It's mine".
+    assert_eq!(
+        super::answers(&a, false)
+            .iter()
+            .map(|x| x.label)
+            .collect::<Vec<_>>(),
+        ["Kill it", "Unfreeze once"]
+    );
+    let x = super::answers(&a, false);
     assert!(x[0].primary && x[0].args == ["kill", a.id.as_str()]);
     assert_eq!(x[1].args, ["resume", a.id.as_str()]);
     assert_eq!(

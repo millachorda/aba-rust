@@ -208,7 +208,9 @@ pub struct Answer {
 /// answers: the popup's answers in the window's words. A frozen program
 /// always gets "Unfreeze once" (`aba resume`); "It's mine" (`aba trust`)
 /// only when a safe permanent rule exists for it.
-pub fn answers(a: &Alert) -> Vec<Answer> {
+/// `mine`: `trust::rule(a)` found a safe permanent rule (for an unsigned
+/// program, one pinned to its exact file), so "It's mine" can be offered.
+pub fn answers(a: &Alert, mine: bool) -> Vec<Answer> {
     let cs = choices(a);
     let host = a.verdict.host || a.verdict.keep_running;
     let mut out: Vec<Answer> = cs
@@ -242,6 +244,25 @@ pub fn answers(a: &Alert) -> Vec<Answer> {
         };
         let at = out.iter().position(|x| x.args[0] == "trust").unwrap_or(0);
         out.insert(at, resume);
+    }
+    // The popup offers it only for signed programs; `aba trust` itself pins
+    // an unsigned one to its fingerprint or command line, as upstream's app.
+    if frozen && !host && mine && !out.is_empty() && !has("trust", &out) {
+        out.push(Answer {
+            label: "It's mine",
+            hint: match a.process.as_ref() {
+                Some(p) if crate::classify::script_host(&p.image) => {
+                    "Unfreeze it and trust it from now on: only this exact command line."
+                }
+                Some(p) if !p.signature.valid => {
+                    "Unfreeze it and trust it from now on: only this exact file, by its fingerprint."
+                }
+                _ => "Unfreeze it and trust it from now on, as signed by its publisher.",
+            }
+            .into(),
+            args: vec!["trust".into(), a.id.clone()],
+            primary: false,
+        });
     }
     out
 }
