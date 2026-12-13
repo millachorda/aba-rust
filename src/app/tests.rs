@@ -175,7 +175,7 @@ fn demo_data_is_complete_and_made_up() {
     assert_eq!(b, Badge::Review { critical: true });
     assert_eq!(
         why,
-        "It's frozen and offline. Windows only lets administrators see which program it was."
+        "Frozen and offline. Windows only lets administrators see which program it was."
     );
 }
 
@@ -221,7 +221,7 @@ fn a_waiting_alert_outranks_everything_it_caused() {
         badge(&d, now),
         (
             Badge::Review { critical: true },
-            "free-game-setup.exe tried to read Chrome Login Data. It's frozen and offline."
+            "free-game-setup.exe opened Chrome Login Data, a decoy. Frozen and offline."
                 .to_string()
         )
     );
@@ -272,6 +272,14 @@ fn state_words_and_reassurance() {
     assert_eq!(state_word("open"), "Needs your decision");
     assert_eq!(state_word(crate::alerts::STATUS_NOTED), "No action needed");
     assert_eq!(state_word("resolved"), "Resolved");
+    let mut x = demo(false, Local::now()).alerts[1].clone();
+    assert_eq!(outcome(&x), "Trusted");
+    x.note = "killed".into();
+    assert_eq!(outcome(&x), "Ended by you");
+    x.note = "let run again by you (nothing trusted)".into();
+    assert_eq!(outcome(&x), "Allowed by you");
+    x.note = String::new();
+    assert_eq!(outcome(&x), "Resolved");
     let d = demo(false, Local::now());
     let r = reassurance(&d.alerts[0]);
     assert!(r[0].0 && r[0].1.contains("decoy, not your real passwords"));
@@ -288,10 +296,10 @@ fn state_words_and_reassurance() {
     // The hero names the program and only the holds still in place.
     assert_eq!(
         hero_line(&d.alerts[0], d.state.as_ref()),
-        "free-game-setup.exe tried to read Chrome Login Data. It's frozen and offline."
+        "free-game-setup.exe opened Chrome Login Data, a decoy. Frozen and offline."
     );
     assert_eq!(
         hero_line(&d.alerts[0], None),
-        "free-game-setup.exe tried to read Chrome Login Data."
+        "free-game-setup.exe opened Chrome Login Data, a decoy."
     );
 }

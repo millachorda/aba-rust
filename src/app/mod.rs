@@ -196,6 +196,20 @@ pub fn review_title(n: usize, limited: bool) -> String {
     }
 }
 
+/// outcome: what became of an alert, as far as its data says: the answer
+/// given, or the plain status when it doesn't say.
+pub fn outcome(a: &Alert) -> &'static str {
+    if a.status != "resolved" {
+        return state_word(&a.status);
+    }
+    match a.note.as_str() {
+        "killed" => "Ended by you",
+        n if n.contains("nothing trusted") => "Allowed by you",
+        "trusted" | "you trusted this program" => "Trusted",
+        _ => "Resolved",
+    }
+}
+
 /// state_word: an alert's status as the window says it.
 pub fn state_word(status: &str) -> &'static str {
     match status {
@@ -356,7 +370,7 @@ pub fn hero_line(a: &Alert, st: Option<&State>) -> String {
         who
     };
     let what = match a.baits.first() {
-        Some(b) => format!("{who} tried to read {}.", b.name),
+        Some(b) => format!("{who} opened {}, a decoy.", b.name),
         None => format!("{who}: {}.", a.title.trim_end_matches('.')),
     };
     let frozen = st.is_some_and(|s| s.frozen.iter().any(|f| f.alert_id == a.id));
@@ -364,12 +378,12 @@ pub fn hero_line(a: &Alert, st: Option<&State>) -> String {
     format!("{what}{}", held(frozen, offline))
 }
 
-/// held: " It's frozen and offline." or the part of it that's true.
+/// held: " Frozen and offline." or the part of it that's true.
 pub fn held(frozen: bool, offline: bool) -> &'static str {
     match (frozen, offline) {
-        (true, true) => " It's frozen and offline.",
-        (true, false) => " It's frozen.",
-        (false, true) => " It's offline.",
+        (true, true) => " Frozen and offline.",
+        (true, false) => " Frozen.",
+        (false, true) => " Offline.",
         (false, false) => "",
     }
 }
@@ -522,7 +536,7 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
             kind: crate::alerts::KIND_READ.into(),
             tier: tier.clone(),
             title: title.into(),
-            summary: format!("{exe} opened {bait}, a decoy no program of yours uses."),
+            summary: format!("{exe} opened {bait}, a decoy: nothing you use needs it."),
             status: "open".into(),
             baits: vec![BaitHit {
                 name: bait.into(),
@@ -543,7 +557,7 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
         "a1b2c3",
         4,
         &TIER_CRITICAL,
-        "A program tried to steal your saved passwords",
+        "A program opened your fake saved passwords",
         "free-game-setup.exe",
         "Chrome Login Data",
     );
@@ -587,7 +601,7 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
         "d4e5f6",
         180,
         &TIER_WARN,
-        "A script host opened a wallet decoy",
+        "A Windows script opened a wallet decoy",
         "wscript.exe",
         "Exodus wallet",
     );
