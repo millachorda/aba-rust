@@ -615,12 +615,8 @@ impl App {
         let p = Pal::of(ui);
 
         // The footer's sides line up with the page's (see `side` below).
-        // (With an alert's panel open the page is narrower: its least side.)
-        let foot = if self.selected.is_some() {
-            24
-        } else {
-            ((ui.available_width() - 1200.0) / 2.0).clamp(24.0, 127.0) as i8
-        };
+        // The same with an alert's panel open or not: nothing in it moves.
+        let foot = ((ui.available_width() - 1200.0) / 2.0).clamp(24.0, 127.0) as i8;
         egui::Panel::bottom("statusbar")
             .frame(
                 Frame::new()
@@ -723,7 +719,7 @@ impl App {
                                     vec2(ui.available_width(), 0.0),
                                     Layout::top_down(egui::Align::Min),
                                     |ui| {
-                                        let _ = health(ui, &d, 0.0);
+                                        let _ = health(ui, &d, 0.0, false);
                                         ui.add_space(gap() - 8.0);
                                         decoys(ui, &d, extra[1], false)
                                     },
@@ -737,7 +733,7 @@ impl App {
                         } else {
                             let _ = self.alerts(ui, &d, now, 0.0);
                             ui.add_space(gap() - 8.0);
-                            let _ = health(ui, &d, 0.0);
+                            let _ = health(ui, &d, 0.0, self.selected.is_some());
                             ui.add_space(gap() - 8.0);
                             let _ = decoys(ui, &d, 0.0, self.selected.is_some());
                         }
@@ -985,8 +981,21 @@ impl App {
                     "Nothing has opened your decoys.",
                 );
             } else {
+                // One layout for the whole list, from the last frame's rows:
+                // the program and decoy beside the chips at one x in every
+                // row, or under them in every row.
+                let key = ui.make_persistent_id("rows-layout");
+                let was = ui
+                    .data(|m| m.get_temp::<(bool, f32)>(key))
+                    .unwrap_or((false, 0.0));
+                let mut now_is = (false, 0.0_f32);
                 for a in &d.alerts {
-                    self.alert_row(ui, a, now);
+                    let (fits, chips) = self.alert_row(ui, a, now, was);
+                    now_is = (now_is.0 || !fits, now_is.1.max(chips));
+                }
+                if now_is != was {
+                    ui.data_mut(|m| m.insert_temp(key, now_is));
+                    ui.ctx().request_repaint();
                 }
                 // Until the first time one is opened.
                 self.picked |= self.selected.is_some();
@@ -1036,7 +1045,16 @@ impl App {
         }
     }
 
-    fn alert_row(&mut self, ui: &mut Ui, a: &Alert, now: DateTime<Local>) {
+    /// alert_row: one alert; `layout` is the list's (meta under the chips,
+    /// chips' column width). Returns whether its meta fits beside the chips
+    /// at that column, and its chips' width.
+    fn alert_row(
+        &mut self,
+        ui: &mut Ui,
+        a: &Alert,
+        now: DateTime<Local>,
+        layout: (bool, f32),
+    ) -> (bool, f32) {
         let p = Pal::of(ui);
         let is_sel = self.selected.as_deref() == Some(a.id.as_str());
         let id = ui.make_persistent_id(&a.id);
@@ -1137,21 +1155,26 @@ impl App {
                             .selectable(false),
                     );
                 };
-                let beside = ui
+                let (below, col) = layout;
+                let (fits, chips) = ui
                     .horizontal(|ui| {
+                        let (x0, room) = (ui.cursor().left(), ui.available_size_before_wrap().x);
                         tier_chip(ui, a);
                         state_chip(ui, a);
                         ui.add_space(4.0);
-                        let fits = ui.available_size_before_wrap().x >= full_w;
-                        if fits {
+                        let chips = ui.cursor().left() - x0;
+                        let fits = room - col.max(chips) >= full_w;
+                        if fits && !below {
+                            ui.add_space((col - chips).max(0.0));
                             meta(ui);
                         }
-                        fits
+                        (fits, chips)
                     })
                     .inner;
-                if !beside {
+                if below || !fits {
                     ui.horizontal(meta);
                 }
+                (fits, chips)
             });
         let rect = inner.response.rect;
         ui.painter().text(
@@ -1182,6 +1205,7 @@ impl App {
             // The detail panel is laid out before the list: draw again now.
             ui.ctx().request_repaint();
         }
+        inner.inner
     }
 
     fn detail(&mut self, ui: &mut Ui, a: &Alert, now: DateTime<Local>) {
@@ -1317,7 +1341,13 @@ impl App {
                     section(ui, "What to do");
                     for c in &choices {
                         let ico = if c.primary { I_BLOCK } else { I_PLAY };
-                        let b = button_w(ui, ico, c.label, c.primary, &c.hint, w);
+                        // Worded as in the hero.
+                        let label = if c.primary {
+                            format!("{} (recommended)", c.label)
+                        } else {
+                            c.label.to_string()
+                        };
+                        let b = button_w(ui, ico, &label, c.primary, &c.hint, w);
                         if b.clicked() {
                             let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
                             let r = self.shared.run_aba(&args, true);
@@ -1362,17 +1392,31 @@ impl App {
         if out.state.clamped_offset().y + r.height() < out.content_size.y - 1.0 {
             let fade =
                 egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - FADE), r.right_bottom());
+            // Clear at the top, nearly opaque halfway, opaque at the bottom.
             let mut mesh = egui::Mesh::default();
-            let clear = p.surface.gamma_multiply(0.0);
-            mesh.colored_vertex(fade.left_top(), clear);
-            mesh.colored_vertex(fade.right_top(), clear);
-            mesh.colored_vertex(fade.left_bottom(), p.surface);
-            mesh.colored_vertex(fade.right_bottom(), p.surface);
-            mesh.add_triangle(0, 1, 2);
-            mesh.add_triangle(1, 3, 2);
+            let mid = fade.top() + fade.height() * 0.5;
+            for (y, a) in [(fade.top(), 0.0), (mid, 0.9), (fade.bottom(), 1.0)] {
+                let c = p.surface.gamma_multiply(a);
+                mesh.colored_vertex(egui::pos2(fade.left(), y), c);
+                mesh.colored_vertex(egui::pos2(fade.right(), y), c);
+            }
+            for k in [0, 2] {
+                mesh.add_triangle(k, k + 1, k + 2);
+                mesh.add_triangle(k + 1, k + 3, k + 2);
+            }
             ui.painter().add(Shape::mesh(mesh));
             // An answer out of sight: say so, and take the reader there.
-            if out.inner.is_some_and(|c| c.bottom() > r.bottom()) {
+            let options = out.inner.is_some_and(|c| c.bottom() > r.bottom());
+            if !options {
+                ui.painter().text(
+                    egui::pos2(r.right() - 14.0, r.bottom() - 4.0),
+                    egui::Align2::RIGHT_BOTTOM,
+                    "More below ↓",
+                    FontId::proportional(12.0),
+                    p.dim,
+                );
+            }
+            if options {
                 let at = egui::Rect::from_min_max(
                     egui::pos2(r.left(), r.bottom() - 26.0),
                     egui::pos2(r.right() - 14.0, r.bottom()),
@@ -1957,7 +2001,8 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
         indented(ui, |ui| {
             ui.add(
                 egui::Label::new(
-                    // A short window: the first sentence only, on one line.
+                    // A short window: the first sentence only (both don't fit
+                    // at 900x600 without the page scrolling).
                     RichText::new(if compact() {
                         "Fake secrets placed where stealers look."
                     } else {
@@ -2045,7 +2090,9 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
                     }
                     in_row += 1;
                     Frame::new()
-                        .stroke(Stroke::new(1.0, c.unwrap_or(p.border)))
+                        // The waiting one: its colour and no outline, so it
+                        // reads as a state, not a button.
+                        .stroke(c.map_or(Stroke::new(1.0, p.border), |_| Stroke::NONE))
                         .corner_radius(CornerRadius::same(6))
                         .inner_margin(Margin::symmetric(8, if compact() { 2 } else { 3 }))
                         .show(ui, |ui| {
@@ -2065,13 +2112,17 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
 
 /// The health card: each check the service reports, and updates.
 /// health: the card, `extra` taller than its content; returns the padding.
-fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
+/// short: one line, as beside an alert's panel (like the decoys).
+fn health(ui: &mut Ui, d: &StatusData, extra: f32, short: bool) -> f32 {
     let p = Pal::of(ui);
-    card(ui, |ui| {
-        ui.horizontal(|ui| {
-            card_head(ui, I_SHIELD, "Health");
-        });
-        ui.add_space(4.0);
+    let m = if short {
+        12
+    } else if compact() {
+        14
+    } else {
+        20
+    };
+    card_m(ui, m, |ui| {
         let running = d.service == svcctl::State::Running;
         let mut rows: Vec<(bool, String, String, String)> = vec![(
             running,
@@ -2113,6 +2164,24 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
                 format!("{} of {n} protections working", n - bad),
             )
         };
+        let auto = d.cfg.as_ref().is_some_and(|c| c.auto_update);
+        if short {
+            ui.horizontal(|ui| {
+                card_head(ui, I_SHIELD, "Health");
+                ui.add_space(BADGE_GAP);
+                let c = if bad == 0 { p.dim } else { p.warn };
+                ui.label(RichText::new(&head).color(c));
+                ui.label(RichText::new("·").color(p.dim));
+                ui.label(
+                    RichText::new(if auto { "Updates on" } else { "Updates off" }).color(p.dim),
+                );
+            });
+            return 0.0;
+        }
+        ui.horizontal(|ui| {
+            card_head(ui, I_SHIELD, "Health");
+        });
+        ui.add_space(4.0);
         // The whole line opens the list; it starts open when something's wrong.
         let key = ui.make_persistent_id(("health-open", bad > 0));
         let open = ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(bad > 0);
@@ -2198,7 +2267,6 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
         ui.spacing_mut().item_spacing.y = sp;
         ui.add_space(4.0);
         ui.separator();
-        let auto = d.cfg.as_ref().is_some_and(|c| c.auto_update);
         let updated = d
             .state
             .as_ref()

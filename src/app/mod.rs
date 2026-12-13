@@ -216,12 +216,12 @@ pub fn decoy_outcome(a: &Alert) -> &'static str {
         .as_ref()
         .is_some_and(|p| p.signature.valid && p.signature.signer == "Microsoft Windows");
     match a.status.as_str() {
-        "open" => "needs your decision",
+        "open" => "opened, waiting",
         crate::alerts::STATUS_NOTED if windows => "Windows, harmless",
         crate::alerts::STATUS_NOTED => "harmless",
         _ => match outcome(a) {
             "You ended it" => "program ended",
-            "You gave its internet back" | "You let it run once" => "allowed once",
+            "You gave its internet back" | "You let it run once" => "let run once",
             "Always trusted" => "program trusted",
             _ => "resolved",
         },
@@ -232,20 +232,22 @@ pub fn decoy_outcome(a: &Alert) -> &'static str {
 /// public counts only (all alerts, and those waiting): a headline that
 /// accounts for every alert the badge counts, and the line under it.
 pub fn limited_lines(total: usize, open: usize) -> (String, String) {
-    let details = "Details appear after you restart as administrator.";
-    let verb = |n: usize| if n == 1 { "needs" } else { "need" };
+    let it = if open == 1 { "it" } else { "them" };
+    let restart = format!("Restart as administrator to see {it}.");
     let head = match (total, open) {
         (1, 0) => "Your 1 alert is answered.".to_string(),
         (t, 0) => format!("All {t} alerts are answered."),
-        (1, _) => "1 alert needs an administrator to decide.".to_string(),
-        (t, o) if o >= t => format!("All {t} alerts need an administrator to decide."),
-        (t, o) => format!("{o} of {t} alerts {} an administrator to decide.", verb(o)),
+        (1, _) => "1 alert needs your decision.".to_string(),
+        (t, o) if o >= t => format!("All {t} alerts need your decision."),
+        (t, 1) => format!("1 of {t} alerts needs your decision."),
+        (t, o) => format!("{o} of {t} alerts need your decision."),
     };
     let other = total.saturating_sub(open);
     let sub = match (open, other) {
-        (0, _) | (_, 0) => details.to_string(),
-        (_, 1) => format!("The other one needs nothing from you.\n{details}"),
-        (_, n) => format!("The other {n} need nothing from you.\n{details}"),
+        (0, _) => "Restart as administrator to see them.".to_string(),
+        (_, 0) => restart,
+        (_, 1) => format!("{restart}\nThe other one needs nothing from you."),
+        (_, n) => format!("{restart}\nThe other {n} need nothing from you."),
     };
     (head, sub)
 }
@@ -300,7 +302,7 @@ pub fn choices(a: &Alert) -> Vec<Choice> {
             return vec![
                 c(
                     "End them",
-                    "Recommended. Saves the evidence, then closes them.",
+                    "Saves the evidence, then closes them.",
                     "kill",
                     true,
                 ),
@@ -324,9 +326,9 @@ pub fn choices(a: &Alert) -> Vec<Choice> {
     }
     if frozen {
         let end = if cut {
-            "Recommended. Saves the evidence, then closes it. Its internet stays cut."
+            "Saves the evidence, then closes it. Its internet stays cut."
         } else {
-            "Recommended. Saves the evidence, then closes it."
+            "Saves the evidence, then closes it."
         };
         let mine = if crate::trust::one_click(a) {
             c(
