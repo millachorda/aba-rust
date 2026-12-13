@@ -1,9 +1,9 @@
 //! Automatic updates and the end of learning mode (Go: updater.go).
 
+use crate::update;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::process::Command;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use chrono::Local;
@@ -11,35 +11,6 @@ use chrono::Local;
 use super::service_windows::detach;
 use super::{Flag, Server, version};
 use crate::{config, gojson, logf, notify, session};
-
-// The module `update` is being ported alongside this one: each use of it goes
-// through one of these, to be replaced when it's merged.
-
-/// TODO(merge update): crate::update::updatable(v)
-fn update_updatable(_v: &str) -> bool {
-    false
-}
-
-/// The tag of the latest release.
-/// TODO(merge update): crate::update::latest(cancel /* 15 min timeout */) -> Release; keep the
-/// Release for update_download, which needs all of it.
-fn update_latest(_cancel: &AtomicBool) -> anyhow::Result<String> {
-    anyhow::bail!("update not merged yet")
-}
-
-/// TODO(merge update): crate::update::newer(current, tag)
-fn update_newer(_current: &str, _tag: &str) -> bool {
-    false
-}
-
-/// The downloaded, verified executable.
-/// TODO(merge update): crate::update::download(cancel, &rel, &crate::update::dir())
-fn update_download(_cancel: &AtomicBool, _tag: &str) -> anyhow::Result<String> {
-    anyhow::bail!("update not merged yet")
-}
-
-/// TODO(merge update): crate::update::cleanup(keep)
-fn update_cleanup(_keep: &str) {}
 
 /// Go's `rand.N(max)`.
 fn rand_n(max: Duration) -> Duration {
@@ -117,7 +88,7 @@ impl Server {
 
     fn check_for_update(&self, ctx: &Flag) {
         let on = self.cfg().is_some_and(|c| c.auto_update);
-        if !on || !update_updatable(version()) {
+        if !on || !update::updatable(version()) {
             return;
         }
         // Never touch the install while something is frozen or the PC is
@@ -129,15 +100,17 @@ impl Server {
             logf!(self.log, "update check skipped: an incident is in progress");
             return;
         }
-        let tag = match update_latest(ctx.atomic()) {
-            Ok(t) => t,
+        // shortcut: no 15 min deadline over check+download as Go's ctx; each request has httpx's 5 min timeout.
+        let rel = match update::latest(ctx.atomic()) {
+            Ok(r) => r,
             Err(e) => {
                 logf!(self.log, "update check: {e:#}");
                 record_update("", &format!("check failed: {e:#}"));
                 return;
             }
         };
-        if !update_newer(version(), &tag) {
+        let tag = rel.tag.clone();
+        if !update::newer(version(), &tag) {
             record_update(&tag, "up to date");
             return;
         }
@@ -146,7 +119,7 @@ impl Server {
             "update: {tag} is available (running {}); downloading",
             version()
         );
-        let exe = match update_download(ctx.atomic(), &tag) {
+        let exe = match update::download(ctx.atomic(), &rel, &update::dir()) {
             Ok(exe) => exe,
             Err(e) => {
                 logf!(self.log, "update: {e:#}");
@@ -154,7 +127,7 @@ impl Server {
                 return;
             }
         };
-        update_cleanup(&exe);
+        update::cleanup(&exe);
         logf!(
             self.log,
             "update: {tag} verified (signature + checksum); handing over to it"

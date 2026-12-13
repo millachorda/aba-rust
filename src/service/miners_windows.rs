@@ -25,19 +25,10 @@ pub(super) struct Miners {
 const HOUR: Duration = Duration::from_secs(3600);
 const SIX_HOURS: Duration = Duration::from_secs(6 * 3600);
 
-/// TODO(merge update): crate::update::updatable(v)
-fn update_updatable(_v: &str) -> bool {
-    false
-}
-
-/// TODO(merge update): crate::update::pools(&cancel /* 2 min timeout */, tag)
-fn update_pools(_tag: &str) -> anyhow::Result<Vec<u8>> {
-    anyhow::bail!("update not merged yet")
-}
-
 /// fetch_pools downloads this version's list of mining pools and installs it.
 fn fetch_pools() -> anyhow::Result<()> {
-    let b = update_pools(version())?;
+    // shortcut: no 2 min deadline as Go's ctx; httpx's 5 min request timeout bounds it.
+    let b = crate::update::pools(&std::sync::atomic::AtomicBool::new(false), version())?;
     minertrap::parse_pools(&b)?;
     let tmp = format!("{}.part", minertrap::pools_file());
     fs::write(&tmp, &b)?;
@@ -168,7 +159,7 @@ impl Server {
                 );
             }
         }
-        if update_updatable(version())
+        if crate::update::updatable(version())
             && self.once("miner-pools-fetch", HOUR)
             && self
                 .miners_fetching
