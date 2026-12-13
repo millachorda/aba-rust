@@ -8,6 +8,7 @@ use std::ffi::c_void;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::windows::process::CommandExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, Weak};
@@ -146,7 +147,10 @@ fn execute(req: &Receiver<Req>, set: &dyn Fn(SERVICE_STATUS_CURRENT_STATE, u32, 
         let (s, ctx, result) = (s.clone(), ctx.clone(), result.clone());
         let done = lk(&REQUESTS).clone();
         thread::spawn(move || {
-            let r = s.run(&ctx);
+            // A panic here would leave a service that says it's running
+            // and protects nothing: it's an error, and the service exits.
+            let r = catch_unwind(AssertUnwindSafe(|| s.run(&ctx)))
+                .unwrap_or_else(|p| Err(anyhow::anyhow!("panic: {}", super::panic_text(&*p))));
             *lk(&result) = Some(r);
             s.ready.set(); // stops the wait below
             if let Some(d) = done {
@@ -750,7 +754,7 @@ impl Server {
                 !bm.is_empty()
             );
             self.listening.set();
-            let r = sub.run(|x| self.heard(x));
+            let r = sub.run(|x| self.safe("event", || self.heard(x)));
             self.save_bookmark();
             *lk(&self.sub) = None;
             drop(sub);

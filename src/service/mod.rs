@@ -119,9 +119,7 @@ impl Flag {
 enum Msg {
     /// A bait access a watcher reports after the fact (see module detect).
     Access(Box<Access>),
-    /// What the CLI tells the service (see svcctl::Signal).
-    Ctl(svcctl::Signal),
-    /// Look at the context (it was cancelled).
+    /// Look at the context (it was cancelled) and at the CLI's signals.
     Wake,
 }
 
@@ -149,6 +147,8 @@ pub(crate) struct Server {
     self_exe: String,
     /// bait accesses and CLI signals for the main loop (Go: s.accesses, ctl)
     tx: SyncSender<Msg>,
+    /// what the CLI told the service, not yet handled (Go: ctl, 4 slots)
+    ctl: Mutex<Vec<svcctl::Signal>>,
     rx: Mutex<Option<Receiver<Msg>>>,
     /// set once bait accesses are being heard (the event-log subscription is live)
     listening: Flag,
@@ -208,6 +208,7 @@ fn new_server(echo: bool) -> Arc<Server> {
         self_exe: exe,
         tx,
         rx: Mutex::new(Some(rx)),
+        ctl: Mutex::new(Vec::new()),
         listening: Flag::default(),
         ready: Flag::default(),
         sub: Mutex::new(None),
@@ -322,7 +323,7 @@ impl Server {
     }
 
     /// run is the service itself, until ctx is set. What the CLI tells it
-    /// (see svcctl::Signal) comes in as `Msg::Ctl`.
+    /// (see svcctl::Signal) comes in through `signal`.
     fn run(self: &Arc<Self>, ctx: &Arc<Flag>) -> anyhow::Result<()> {
         logf!(
             self.log,
@@ -407,6 +408,10 @@ impl Server {
                 logf!(self.log, "service stopping");
                 return Ok(());
             }
+            let signals = std::mem::take(&mut *lk(&self.ctl));
+            for c in signals {
+                self.handle_signal(c);
+            }
             let now = Instant::now();
             if now >= health {
                 health = now + HEALTH;
@@ -439,41 +444,45 @@ impl Server {
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => return Ok(()), // the server holds a sender
             };
-            match msg {
-                Msg::Wake => {}
-                Msg::Access(mut oa) => {
-                    if !self.admit_audited(&mut oa) {
-                        continue;
-                    }
-                    let i = fnv32a(oa.pid.to_string().as_bytes()) % WORKERS;
-                    let _ = queues[i as usize].send(*oa);
+            if let Msg::Access(mut oa) = msg {
+                if !self.admit_audited(&mut oa) {
+                    continue;
                 }
-                Msg::Ctl(c) => {
-                    // `aba clipboard test` asks for a bait now, the same way.
-                    // That's all it asks for: the health check opens every
-                    // bait to look at it, which takes instant freeze off each
-                    // for a moment.
-                    if c == svcctl::Signal::CheckNow && pending_test().is_some_and(|t| t.clipboard)
-                    {
-                        self.safe("clipboard test", || self.clipboard_bait_now());
-                        continue;
-                    }
-                    if c == svcctl::Signal::Reload {
-                        match self.reload() {
-                            Err(e) => logf!(self.log, "reload: {e:#}"),
-                            Ok(()) => logf!(self.log, "configuration reloaded"),
-                        }
-                    }
-                    self.safe("health check", || self.health_check(false));
-                }
+                let i = fnv32a(oa.pid.to_string().as_bytes()) % WORKERS;
+                let _ = queues[i as usize].send(*oa);
             }
         }
+    }
+
+    /// Handles what the CLI told the service.
+    fn handle_signal(self: &Arc<Self>, c: svcctl::Signal) {
+        // `aba clipboard test` asks for a bait now, the same way. That's all
+        // it asks for: the health check opens every bait to look at it,
+        // which takes instant freeze off each for a moment.
+        if c == svcctl::Signal::CheckNow && pending_test().is_some_and(|t| t.clipboard) {
+            self.safe("clipboard test", || self.clipboard_bait_now());
+            return;
+        }
+        if c == svcctl::Signal::Reload {
+            match self.reload() {
+                Err(e) => logf!(self.log, "reload: {e:#}"),
+                Ok(()) => logf!(self.log, "configuration reloaded"),
+            }
+        }
+        self.safe("health check", || self.health_check(false));
     }
 
     /// Hands the main loop a signal from the CLI; dropped if it's busy (Go's
     /// `select { case ctl <- sig: default: }`).
     fn signal(&self, sig: svcctl::Signal) {
-        let _ = self.tx.try_send(Msg::Ctl(sig));
+        {
+            let mut ctl = lk(&self.ctl);
+            if ctl.len() >= 4 {
+                return;
+            }
+            ctl.push(sig);
+        }
+        self.wake();
     }
 
     /// Wakes the main loop to look at its context.
