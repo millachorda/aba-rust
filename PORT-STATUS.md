@@ -123,3 +123,4 @@ Tests Go que dependen de algo exclusivo de Go y se reescriben con la misma inten
 
 - 2026-12-12: Fase 0 completa.
 - 2026-12-13: olas 7-11 portadas (notify, install, update, ui, service, cli, main), tests de integración e instalador. Todo el Go relevante portado; falta todo lo de la VM.
+- 2026-12-13: revisión de interbloqueos (ninguno) y de pánicos en rutas del servicio (4 arreglados). Kit de VM en `vm/` (README, simuladores, `run-round.ps1`, `compare.ps1`), sin ejecutar. `cargo build --release` compila (aba.exe 10,4 MB).
