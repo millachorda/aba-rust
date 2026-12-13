@@ -5,7 +5,10 @@ use std::collections::HashMap;
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::os::windows::io::AsRawSocket;
 use std::rc::Rc;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -14,6 +17,9 @@ use anyhow::bail;
 use chrono::{DateTime, Datelike, Local};
 use rustls::pki_types::PrivateKeyDer;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
+use windows::Win32::Networking::WinSock::{
+    POLLERR, POLLNVAL, POLLRDNORM, SOCKET, WSAPOLLFD, WSAPoll,
+};
 
 use super::dns::{Query, answer};
 use super::stratum::{Login, MAX_LINE, clean, parse_message, subscribe_reply};
@@ -62,11 +68,6 @@ const HOLD_FOR: Duration = Duration::from_secs(30 * 60);
 pub(crate) const MAX_CONNS: usize = 128;
 const RECENT_FOR: Duration = Duration::from_secs(3 * 60);
 
-/// How often the accept loop looks for new connections when there were none.
-/// std's listeners can't be woken from another thread, so Stop flips a flag
-/// that this loop sees.
-const POLL: Duration = Duration::from_millis(25);
-
 type Callback<T> = Option<Box<dyn Fn(T) + Send + Sync>>;
 type Logf = Option<Box<dyn Fn(fmt::Arguments<'_>) + Send + Sync>>;
 
@@ -86,6 +87,9 @@ pub struct Trap {
 
     st: Mutex<State>,
     cert: OnceLock<Result<Arc<ServerConfig>, String>>,
+    /// How many times the listening thread woke (tests: none at rest).
+    #[cfg(test)]
+    pub(crate) wakes: AtomicUsize,
 }
 
 #[derive(Default)]
@@ -98,6 +102,9 @@ struct State {
     failed: Vec<String>,
     stopped: bool,
     threads: Vec<JoinHandle<()>>,
+    /// The listening thread sleeps until a socket has something; a byte sent
+    /// to this one wakes it to stop.
+    wake: Option<UdpSocket>,
 }
 
 impl Trap {
@@ -114,6 +121,8 @@ impl Trap {
             logf: None,
             st: Mutex::default(),
             cert: OnceLock::new(),
+            #[cfg(test)]
+            wakes: AtomicUsize::new(0),
         }
     }
 }
@@ -133,6 +142,22 @@ pub struct Status {
 enum Kind {
     Dns,
     Pool,
+}
+
+/// What the listening thread waits on (Go has a goroutine blocked on each).
+enum Sock {
+    Wake(UdpSocket),
+    Dns(UdpSocket),
+    Tcp(TcpListener, Kind),
+}
+
+impl Sock {
+    fn raw(&self) -> u64 {
+        match self {
+            Sock::Wake(s) | Sock::Dns(s) => s.as_raw_socket(),
+            Sock::Tcp(l, _) => l.as_raw_socket(),
+        }
+    }
 }
 
 impl Trap {
@@ -155,19 +180,18 @@ impl Trap {
     /// in `status().failed`), and the rest still trap.
     pub fn start(self: &Arc<Self>) -> anyhow::Result<()> {
         let host = self.addr;
-        let mut listeners: Vec<(TcpListener, Kind)> = Vec::new();
+        let wake = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+        self.lock().wake = Some(wake.try_clone()?);
+        let mut socks = vec![Sock::Wake(wake)];
 
         match UdpSocket::bind(SocketAddr::new(host, self.dns_port)) {
             Err(e) => self.fail(format!("DNS (udp {}): {e}", self.dns_port)),
             Ok(pc) => {
                 let at = pc.local_addr()?;
-                pc.set_read_timeout(Some(POLL * 4))?;
-                let t = Arc::clone(self);
-                let h = thread::spawn(move || t.dns_udp(pc));
-                self.lock().threads.push(h);
+                socks.push(Sock::Dns(pc));
                 // The same port over TCP, which a resolver falls back to.
                 if let Ok(l) = TcpListener::bind(at) {
-                    listeners.push((l, Kind::Dns));
+                    socks.push(Sock::Tcp(l, Kind::Dns));
                 }
                 self.lock().dns_at = at.to_string();
             }
@@ -177,16 +201,20 @@ impl Trap {
                 Err(e) => self.fail(format!("port {port}: {e}")),
                 Ok(l) => {
                     self.lock().pool_at.push(l.local_addr()?);
-                    listeners.push((l, Kind::Pool));
+                    socks.push(Sock::Tcp(l, Kind::Pool));
                 }
             }
         }
-        for (l, _) in &listeners {
-            l.set_nonblocking(true)?;
+        // Non-blocking, so a socket that's ready and then isn't can't hang the thread.
+        for s in &socks {
+            match s {
+                Sock::Wake(u) | Sock::Dns(u) => u.set_nonblocking(true)?,
+                Sock::Tcp(l, _) => l.set_nonblocking(true)?,
+            }
         }
-        if !listeners.is_empty() {
+        if socks.len() > 1 {
             let t = Arc::clone(self);
-            let h = thread::spawn(move || t.accept(listeners));
+            let h = thread::spawn(move || t.listen(socks));
             self.lock().threads.push(h);
         }
         let st = self.status();
@@ -209,7 +237,7 @@ impl Trap {
 
     /// Closes every listener and connection. It doesn't wait for `on_catch`.
     pub fn stop(&self) {
-        let (threads, conns) = {
+        let (threads, conns, wake) = {
             let mut st = self.lock();
             st.stopped = true;
             st.dns_at.clear();
@@ -217,12 +245,20 @@ impl Trap {
             (
                 std::mem::take(&mut st.threads),
                 std::mem::take(&mut st.conns),
+                st.wake.take(),
             )
         };
         for c in conns.values() {
             let _ = c.shutdown(Shutdown::Both);
         }
-        // The listener threads own the listeners: once they're done, nothing listens.
+        // A datagram stays queued until read, so this wakes the thread even
+        // if it isn't waiting yet.
+        if let Some(w) = wake
+            && let Ok(at) = w.local_addr()
+        {
+            let _ = w.send_to(&[0], at);
+        }
+        // The listening thread owns the listeners: once it's done, nothing listens.
         let me = thread::current().id();
         for h in threads {
             if h.thread().id() != me {
@@ -235,58 +271,111 @@ impl Trap {
         self.lock().stopped
     }
 
-    fn accept(self: Arc<Self>, listeners: Vec<(TcpListener, Kind)>) {
+    /// Waits for every socket at once, without a timeout: at rest the thread
+    /// sleeps until a connection or a DNS question arrives, or `stop` wakes it.
+    fn listen(self: Arc<Self>, mut socks: Vec<Sock>) {
+        let mut fds: Vec<WSAPOLLFD> = socks
+            .iter()
+            .map(|s| WSAPOLLFD {
+                fd: SOCKET(s.raw() as usize),
+                events: POLLRDNORM,
+                revents: Default::default(),
+            })
+            .collect();
+        let mut buf = [0u8; 1500];
         while !self.is_stopped() {
-            let mut any = false;
-            for (l, kind) in &listeners {
-                let Ok((c, _)) = l.accept() else { continue };
-                any = true;
-                if c.set_nonblocking(false).is_err() {
+            // SAFETY: fds is a valid array of fds.len() entries, each a socket
+            // that `socks` keeps open for the whole call.
+            let n = unsafe { WSAPoll(fds.as_mut_ptr(), fds.len() as u32, -1) };
+            #[cfg(test)]
+            self.wakes.fetch_add(1, Ordering::Relaxed);
+            if self.is_stopped() {
+                return;
+            }
+            if n < 0 {
+                self.logf(format_args!(
+                    "miner trap: stopped listening: {}",
+                    io::Error::last_os_error()
+                ));
+                return;
+            }
+            for i in (0..fds.len()).rev() {
+                let ev = fds[i].revents.0;
+                fds[i].revents = Default::default();
+                if ev == 0 {
                     continue;
                 }
-                let id = {
-                    let mut st = self.lock();
-                    if st.stopped {
-                        return;
+                // Everything ready is read now: the poll would report it again.
+                match &socks[i] {
+                    Sock::Wake(w) => while w.recv_from(&mut buf).is_ok() {},
+                    Sock::Dns(pc) => self.dns_udp(pc, &mut buf),
+                    Sock::Tcp(l, kind) => {
+                        while let Ok((c, _)) = l.accept() {
+                            if !self.take(c, *kind) {
+                                return;
+                            }
+                        }
                     }
-                    if st.conns.len() >= MAX_CONNS {
-                        continue; // that many open at once is no miner; dropping `c` closes it
-                    }
-                    let Ok(clone) = c.try_clone() else { continue };
-                    st.next_conn += 1;
-                    let id = st.next_conn;
-                    st.conns.insert(id, clone);
-                    id
-                };
-                let t = Arc::clone(&self);
-                let kind = *kind;
-                thread::spawn(move || {
-                    let peer = c.peer_addr().map(|a| a.to_string()).unwrap_or_default();
-                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match kind {
-                        Kind::Dns => t.dns_tcp(c),
-                        Kind::Pool => t.serve(c),
-                    }));
-                    if r.is_err() {
-                        t.logf(format_args!("miner trap: PANIC serving {peer}"));
-                    }
-                    if let Some(c) = t.lock().conns.remove(&id) {
-                        let _ = c.shutdown(Shutdown::Both);
-                    }
-                });
-            }
-            if !any {
-                thread::sleep(POLL);
+                }
+                if ev & (POLLNVAL.0 | POLLERR.0) != 0 && matches!(socks[i], Sock::Tcp(..)) {
+                    // A broken listener would be reported ready forever.
+                    self.logf(format_args!("miner trap: a listener broke (poll {ev:#x})"));
+                    socks.swap_remove(i);
+                    fds.swap_remove(i);
+                }
             }
         }
     }
 
+    /// Serves an accepted connection on its own thread. False once stopped.
+    fn take(self: &Arc<Self>, c: TcpStream, kind: Kind) -> bool {
+        if c.set_nonblocking(false).is_err() {
+            return true;
+        }
+        let id = {
+            let mut st = self.lock();
+            if st.stopped {
+                return false;
+            }
+            if st.conns.len() >= MAX_CONNS {
+                return true; // that many open at once is no miner; dropping `c` closes it
+            }
+            let Ok(clone) = c.try_clone() else {
+                return true;
+            };
+            st.next_conn += 1;
+            let id = st.next_conn;
+            st.conns.insert(id, clone);
+            id
+        };
+        let t = Arc::clone(self);
+        thread::spawn(move || {
+            let peer = c.peer_addr().map(|a| a.to_string()).unwrap_or_default();
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match kind {
+                Kind::Dns => t.dns_tcp(c),
+                Kind::Pool => t.serve(c),
+            }));
+            if r.is_err() {
+                t.logf(format_args!("miner trap: PANIC serving {peer}"));
+            }
+            if let Some(c) = t.lock().conns.remove(&id) {
+                let _ = c.shutdown(Shutdown::Both);
+            }
+        });
+        true
+    }
+
     // ---- DNS ----
 
-    fn dns_udp(self: Arc<Self>, pc: UdpSocket) {
-        let mut buf = [0u8; 1500];
-        while !self.is_stopped() {
-            let Ok((n, from)) = pc.recv_from(&mut buf) else {
-                continue;
+    /// Answers every question waiting on the UDP socket.
+    fn dns_udp(&self, pc: &UdpSocket, buf: &mut [u8]) {
+        // Bounded: a flood mustn't keep the thread from the listeners.
+        for _ in 0..256 {
+            let (n, from) = match pc.recv_from(buf) {
+                Ok(r) => r,
+                // An earlier answer bounced (ICMP port unreachable): skip it.
+                Err(e) if e.kind() == io::ErrorKind::ConnectionReset => continue,
+                Err(_) => return,
             };
             let Ok((resp, q)) = answer(&buf[..n], self.addr) else {
                 continue;
