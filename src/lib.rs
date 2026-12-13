@@ -36,6 +36,7 @@ pub mod provenance;
 pub mod recorder;
 pub mod report;
 pub mod respond;
+pub mod service;
 pub mod session;
 pub mod svcctl;
 pub mod trust;
