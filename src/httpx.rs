@@ -55,6 +55,7 @@ pub fn with_deadline<R>(
     }
 
     std::thread::scope(|s| {
+        let _cancel = Cancel(&done, &flag, key);
         s.spawn(|| {
             let mut g = lock(&done.0);
             while !*g {
@@ -75,7 +76,6 @@ pub fn with_deadline<R>(
                     .0;
             }
         });
-        let _cancel = Cancel(&done, &flag, key);
         f(&flag)
     })
 }
