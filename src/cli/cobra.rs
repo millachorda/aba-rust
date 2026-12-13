@@ -209,7 +209,9 @@ pub(super) fn changed(m: &ArgMatches, name: &str) -> bool {
 
 /// The positional arguments (cobra's `args`).
 pub(super) fn args(m: &ArgMatches) -> Vec<String> {
-    m.get_many::<String>(ARGS)
+    m.try_get_many::<String>(ARGS)
+        .ok()
+        .flatten()
         .map(|v| v.cloned().collect())
         .unwrap_or_default()
 }
@@ -343,12 +345,12 @@ pub(super) fn parse(
             super::version()
         )));
     }
-    let rule = rule_of(leaf);
+    let rule = rule_for(&path);
     if rule == Rule::NotRunnable {
         return Ok(Invocation::Print(help(&path)));
     }
     if path.len() > 1 {
-        let a = args(leaf_m);
+        let a = positionals(leaf, leaf_m);
         let n = a.len();
         let bad = match rule {
             Rule::NoArgs if n > 0 => Some(format!(
@@ -368,6 +370,85 @@ pub(super) fn parse(
         }
     }
     Ok(Invocation::Run(m))
+}
+
+/// The values of every positional of c, in order (a plain-clap command's
+/// own positionals, then the catch-all).
+fn positionals(c: &Command, m: &ArgMatches) -> Vec<String> {
+    let mut out = Vec::new();
+    for a in c.get_positionals() {
+        if let Ok(Some(v)) = m.try_get_raw(a.get_id().as_str()) {
+            out.extend(v.map(|x| x.to_string_lossy().into_owned()));
+        }
+    }
+    out
+}
+
+/// The cobra Args rule of the last command of path: the foreign table's,
+/// else the one kept on the catch-all.
+fn rule_for(path: &[&Command]) -> Rule {
+    let p = path[1..]
+        .iter()
+        .map(|c| c.get_name())
+        .collect::<Vec<_>>()
+        .join(" ");
+    match super::FOREIGN.iter().find(|(fp, ..)| *fp == p) {
+        Some((_, _, r)) => *r,
+        None => rule_of(path.last().unwrap()),
+    }
+}
+
+/// Makes a command built with plain clap (the tools and views files) behave
+/// like the others: cobra's help flag instead of clap's, its positionals
+/// checked by cobra's rule (see `super::FOREIGN`) instead of by clap, and
+/// cobra's `Use` for the help screens. path: its parent's path below the
+/// root ("" for a top-level command).
+pub(super) fn adopt(mut c: Command, path: &str) -> Command {
+    c = c
+        .disable_help_flag(true)
+        .disable_version_flag(true)
+        .disable_help_subcommand(true);
+    let p = if path.is_empty() {
+        c.get_name().to_string()
+    } else {
+        format!("{path} {}", c.get_name())
+    };
+    if c.has_subcommands() {
+        c = c.args_conflicts_with_subcommands(true);
+        let subs: Vec<String> = c
+            .get_subcommands()
+            .map(|s| s.get_name().to_string())
+            .collect();
+        for s in subs {
+            c = c.mut_subcommand(s, |sc| adopt(sc, &p));
+        }
+    }
+    if c.get_arguments().any(|a| a.get_id() == ARGS) {
+        return c; // built with `cmd`
+    }
+    let ids: Vec<String> = c
+        .get_positionals()
+        .map(|a| a.get_id().to_string())
+        .collect();
+    let list = c
+        .get_positionals()
+        .any(|a| a.get_num_args().is_some_and(|n| n.max_values() > 1));
+    for id in ids {
+        c = c.mut_arg(id, |a| a.required(false));
+    }
+    if !list {
+        // Extra words land here, so cobra can count them.
+        c = c.arg(
+            Arg::new(ARGS)
+                .num_args(0..)
+                .action(ArgAction::Append)
+                .hide(true),
+        );
+    }
+    if let Some((_, u, _)) = super::FOREIGN.iter().find(|(fp, ..)| *fp == p) {
+        c = c.override_usage(u.to_string());
+    }
+    c
 }
 
 fn rule_of(c: &Command) -> Rule {

@@ -279,27 +279,21 @@ fn done_card(first: bool) -> String {
             ui::GOOD.render(ui::ICON_OK)
         );
     };
-    let st = config::load_state().ok();
-    let sec = config::load_secrets().ok();
-    render_done_card(&cfg, st.as_ref(), sec.as_ref(), first)
+    // Go passes nil for what can't be read: empty ones make the same card.
+    let st = config::load_state().unwrap_or_default();
+    let sec = config::load_secrets().unwrap_or_default();
+    render_done_card(&cfg, &st, &sec, first)
 }
 
 fn row(k: &str, v: String) -> [String; 2] {
     [k.to_string(), v]
 }
 
-pub(super) fn render_done_card(
-    cfg: &Config,
-    st: Option<&State>,
-    sec: Option<&Secrets>,
-    first: bool,
-) -> String {
+pub(super) fn render_done_card(cfg: &Config, st: &State, sec: &Secrets, first: bool) -> String {
     let w = ui::width().saturating_sub(2).min(84);
     let inner = w.saturating_sub(6);
 
-    let active = st.map_or(0, |st| {
-        st.baits.values().filter(|b| b.status != "retired").count()
-    });
+    let active = st.baits.values().filter(|b| b.status != "retired").count();
     let head = if first {
         "You're protected."
     } else {
@@ -319,12 +313,13 @@ pub(super) fn render_done_card(
                 + &ui::FAINTER.render("  ·  critical threats are stopped meanwhile"),
         ));
     }
-    match sec {
-        Some(sec) if sec.phone.enabled() => rows.push(row("Phone", sec.phone.describe())),
-        _ => rows.push(row(
+    if sec.phone.enabled() {
+        rows.push(row("Phone", sec.phone.describe()));
+    } else {
+        rows.push(row(
             "Phone",
             ui::FAINTER.render("off  ·  ") + &ui::CODE.render("aba configure"),
-        )),
+        ));
     }
     match (cfg.clipboard_bait, cfg.miner_trap) {
         (true, true) => rows.push(row(

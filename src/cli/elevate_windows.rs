@@ -60,8 +60,9 @@ fn relaunch_elevated(show: SHOW_WINDOW_CMD, pause: bool) -> anyhow::Result<()> {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let mut args: Vec<String> = std::env::args()
+    let mut args: Vec<String> = std::env::args_os()
         .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
         .filter(|a| a != PAUSE_FLAG)
         .map(|a| escape_arg(&a))
         .collect();
@@ -109,7 +110,7 @@ fn relaunch_elevated(show: SHOW_WINDOW_CMD, pause: bool) -> anyhow::Result<()> {
 /// Keep the window open when we were relaunched elevated or double-clicked
 /// from Explorer (the console would vanish instantly otherwise).
 pub(super) fn should_pause() -> bool {
-    if std::env::args().any(|a| a == PAUSE_FLAG) {
+    if std::env::args_os().any(|a| a == PAUSE_FLAG) {
         return true;
     }
     let Ok(snap) = procinfo::snapshot() else {

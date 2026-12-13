@@ -150,6 +150,32 @@ const UNGROUPED: [&str; 9] = [
     "window-check",
 ];
 
+/// cobra's `Use` and `Args` of the commands the tools and views files build
+/// with plain clap (path below the root), from the Go source.
+const FOREIGN: [(&str, &str, cobra::Rule); 13] = [
+    ("autopsy", "autopsy <alert-id>", cobra::Rule::Exact(1)),
+    ("export-ioc", "export-ioc <alert-id>", cobra::Rule::Exact(1)),
+    ("recorder", "recorder [on|off]", cobra::Rule::Max(1)),
+    ("report", "report <alert-id>", cobra::Rule::Exact(1)),
+    ("reports", "reports", cobra::Rule::NoArgs),
+    ("miners", "miners [on|off|test]", cobra::Rule::Max(1)),
+    ("miners test", "test", cobra::Rule::NoArgs),
+    ("clipboard-guard", "clipboard-guard", cobra::Rule::NoArgs),
+    (
+        "clipboard-free",
+        "clipboard-free <pid>...",
+        cobra::Rule::Min(1),
+    ),
+    (
+        "clipboard-keeper",
+        "clipboard-keeper save|restore",
+        cobra::Rule::Exact(1),
+    ),
+    ("test-clipper", "test-clipper", cobra::Rule::NoArgs),
+    ("test-miner", "test-miner", cobra::Rule::NoArgs),
+    ("window-check", "window-check <pid>...", cobra::Rule::Min(1)),
+];
+
 pub(super) fn group_of(name: &str) -> Option<&'static str> {
     GROUPED
         .iter()
@@ -217,7 +243,7 @@ pub(super) fn new_root() -> Command {
     let mut ordered: Vec<Command> = order.iter().filter_map(|n| take(n)).collect();
     ordered.extend(all.into_iter().flatten());
     for c in ordered {
-        root = root.subcommand(c);
+        root = root.subcommand(cobra::adopt(c, ""));
     }
     // cobra's own `help [command]`.
     root.subcommand(cobra::cmd("help [command]", "Help about any command").long(
