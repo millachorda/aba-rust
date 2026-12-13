@@ -216,7 +216,7 @@ pub fn decoy_outcome(a: &Alert) -> &'static str {
         .as_ref()
         .is_some_and(|p| p.signature.valid && p.signature.signer == "Microsoft Windows");
     match a.status.as_str() {
-        "open" => "waiting for you",
+        "open" => "needs your decision",
         crate::alerts::STATUS_NOTED if windows => "Windows, harmless",
         crate::alerts::STATUS_NOTED => "harmless",
         _ => match outcome(a) {
@@ -226,6 +226,28 @@ pub fn decoy_outcome(a: &Alert) -> &'static str {
             _ => "resolved",
         },
     }
+}
+
+/// limited_lines: the alerts card without administrator rights, from the
+/// public counts only (all alerts, and those waiting): a headline that
+/// accounts for every alert the badge counts, and the line under it.
+pub fn limited_lines(total: usize, open: usize) -> (String, String) {
+    let details = "Details appear after you restart as administrator.";
+    let verb = |n: usize| if n == 1 { "needs" } else { "need" };
+    let head = match (total, open) {
+        (1, 0) => "Your 1 alert is answered.".to_string(),
+        (t, 0) => format!("All {t} alerts are answered."),
+        (1, _) => "1 alert needs an administrator to decide.".to_string(),
+        (t, o) if o >= t => format!("All {t} alerts need an administrator to decide."),
+        (t, o) => format!("{o} of {t} alerts {} an administrator to decide.", verb(o)),
+    };
+    let other = total.saturating_sub(open);
+    let sub = match (open, other) {
+        (0, _) | (_, 0) => details.to_string(),
+        (_, 1) => format!("The other one needs nothing from you.\n{details}"),
+        (_, n) => format!("The other {n} need nothing from you.\n{details}"),
+    };
+    (head, sub)
 }
 
 /// state_word: an alert's status as the window says it.

@@ -58,7 +58,8 @@ const DARK: Pal = Pal {
     good: Color32::from_rgb(0x5f, 0xd4, 0x7f),
     warn: Color32::from_rgb(0xe8, 0xb3, 0x39),
     bad: Color32::from_rgb(0xff, 0x8a, 0x80),
-    info: Color32::from_rgb(0x85, 0xbf, 0xff),
+    // Teal, apart from the selection's blue.
+    info: Color32::from_rgb(0x4f, 0xd1, 0xd9),
 };
 
 const LIGHT: Pal = Pal {
@@ -75,7 +76,7 @@ const LIGHT: Pal = Pal {
     good: Color32::from_rgb(0x11, 0x63, 0x29),
     warn: Color32::from_rgb(0x92, 0x50, 0x00),
     bad: Color32::from_rgb(0xa4, 0x0e, 0x26),
-    info: Color32::from_rgb(0x05, 0x50, 0xae),
+    info: Color32::from_rgb(0x00, 0x67, 0x6e),
 };
 
 impl Pal {
@@ -400,7 +401,7 @@ fn state_chip(ui: &mut Ui, a: &Alert) {
 }
 
 /// The detail panel's fade, over the last lines in view.
-const FADE: f32 = 24.0;
+const FADE: f32 = 32.0;
 
 thread_local! {
     /// While the detail panel's scroll content is laid out: its top (screen y)
@@ -446,12 +447,30 @@ fn card_m<R>(ui: &mut Ui, m: i8, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerR
 
 /// The space between a card header's icon and its title, everywhere.
 const HEAD_GAP: f32 = 10.0;
+/// The width every leading icon gets (card titles, health lines).
+const ICON_W: f32 = 16.0;
+/// Where every card's body text starts: at its title's text.
+const INDENT: f32 = ICON_W + HEAD_GAP;
+
+/// lead_icon: an icon in the ICON_W column, HEAD_GAP before what follows.
+fn lead_icon(ui: &mut Ui, ico: RichText) {
+    ui.spacing_mut().item_spacing.x = HEAD_GAP;
+    ui.add_sized([ICON_W, 18.0], egui::Label::new(ico).selectable(false));
+}
+
+/// indented: a card's body, starting at its title's text (INDENT).
+fn indented<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.horizontal_top(|ui| {
+        ui.add_space(INDENT);
+        ui.vertical(add).inner
+    })
+    .inner
+}
 
 /// card_head: a card's icon and title, the same in every layout.
 fn card_head(ui: &mut Ui, ico: &str, text: &str) {
     let sp = ui.spacing().item_spacing.x;
-    ui.spacing_mut().item_spacing.x = HEAD_GAP;
-    ui.label(icon(ico, 15.0, Pal::of(ui).dim));
+    lead_icon(ui, icon(ico, 15.0, Pal::of(ui).dim));
     // No spacing after the title: what follows sets its own (BADGE_GAP).
     ui.spacing_mut().item_spacing.x = 0.0;
     ui.label(RichText::new(text).font(semibold(16.0)));
@@ -972,11 +991,13 @@ impl App {
                 // Until the first time one is opened.
                 self.picked |= self.selected.is_some();
                 if !self.picked {
-                    ui.label(
-                        RichText::new("Select an alert to see what happened and what we did.")
-                            .small()
-                            .color(p.dim),
-                    );
+                    indented(ui, |ui| {
+                        ui.label(
+                            RichText::new("Select an alert to see what happened and what we did.")
+                                .small()
+                                .color(p.dim),
+                        )
+                    });
                 }
             }
             lead + pad_to(ui, extra - lead)
@@ -996,18 +1017,8 @@ impl App {
             );
         } else {
             // From the public summary, like the badge's count.
-            let title = match d.open_count {
-                0 => "All answered".to_string(),
-                1 => "1 needs an administrator to decide".to_string(),
-                n => format!("{n} need an administrator to decide"),
-            };
-            empty(
-                ui,
-                I_LOCK,
-                p.dim,
-                &title,
-                "Alert details appear after you restart as administrator.",
-            );
+            let (title, sub) = app::limited_lines(d.alert_count, d.open_count);
+            empty(ui, I_LOCK, p.dim, &title, &sub);
         }
         // While one waits, the hero has the button (and says why) already.
         if d.open_count == 0
@@ -1044,7 +1055,7 @@ impl App {
             .stroke(Stroke::new(1.0, if is_sel { p.accent } else { p.border }))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin {
-                left: 18,
+                left: INDENT as i8 - 1,
                 right: 34,
                 top: if compact() { 6 } else { 9 },
                 bottom: if compact() { 6 } else { 9 },
@@ -1095,26 +1106,26 @@ impl App {
                         });
                     });
                 });
-                ui.horizontal(|ui| {
-                    tier_chip(ui, a);
-                    state_chip(ui, a);
-                    let what = a.baits.first().map_or(String::new(), |h| {
-                        if a.baits.len() > 1 {
-                            format!("{} +{} more", h.name, a.baits.len() - 1)
-                        } else {
-                            h.name.clone()
-                        }
-                    });
-                    ui.add_space(4.0);
-                    // Tight: the decoy's name is shortened, the program kept
-                    // whole (the row's tooltip has it all).
-                    let font = FontId::proportional(13.5);
-                    let head = format!("{}  ·  ", a.exe_name());
-                    let head_w = ui
-                        .painter()
-                        .layout_no_wrap(head.clone(), font.clone(), Color32::WHITE)
+                let what = a.baits.first().map_or(String::new(), |h| {
+                    if a.baits.len() > 1 {
+                        format!("{} +{} more", h.name, a.baits.len() - 1)
+                    } else {
+                        h.name.clone()
+                    }
+                });
+                let font = FontId::proportional(13.5);
+                let head = format!("{}  ·  ", a.exe_name());
+                let width = |t: &str| {
+                    ui.painter()
+                        .layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE)
                         .size()
-                        .x;
+                        .x
+                };
+                let (head_w, full_w) = (width(&head), width(&format!("{head}{what}")));
+                // The program and decoy beside the chips if they fit whole,
+                // else on their own line under them (the row's tooltip has
+                // it all, should even that line be short).
+                let meta = |ui: &mut Ui| {
                     let room = (ui.available_size_before_wrap().x - head_w).max(40.0);
                     let meta = if what.is_empty() {
                         a.exe_name()
@@ -1122,10 +1133,25 @@ impl App {
                         format!("{head}{}", fit_w(ui, &what, &font, room))
                     };
                     ui.add(
-                        egui::Label::new(RichText::new(meta).font(font).color(p.dim))
+                        egui::Label::new(RichText::new(meta).font(font.clone()).color(p.dim))
                             .selectable(false),
                     );
-                });
+                };
+                let beside = ui
+                    .horizontal(|ui| {
+                        tier_chip(ui, a);
+                        state_chip(ui, a);
+                        ui.add_space(4.0);
+                        let fits = ui.available_size_before_wrap().x >= full_w;
+                        if fits {
+                            meta(ui);
+                        }
+                        fits
+                    })
+                    .inner;
+                if !beside {
+                    ui.horizontal(meta);
+                }
             });
         let rect = inner.response.rect;
         ui.painter().text(
@@ -1224,29 +1250,39 @@ impl App {
                 .layout_no_wrap(tail.clone(), font.clone(), p.dim)
                 .size()
                 .x;
-            let path = fit_end(ui, &pr.image, &font, ui.available_width() - tail_w);
-            ui.add(
-                egui::Label::new(
-                    RichText::new(format!("{path}{tail}"))
-                        .font(font)
-                        .color(p.dim),
+            // The body's right edge: short of the scroll bar when there is one.
+            let bar = ui
+                .data(|m| m.get_temp::<bool>(ui.make_persistent_id("detail-bar")))
+                .unwrap_or(false);
+            let gutter = if bar { 6.0 + 12.0 } else { 0.0 };
+            let max = ui.available_width() - gutter;
+            let path = fit_end(ui, &pr.image, &font, max - tail_w);
+            ui.allocate_ui_with_layout(vec2(max, 0.0), Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_max_width(max);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{path}{tail}"))
+                            .font(font)
+                            .color(p.dim),
+                    )
+                    .truncate(),
                 )
-                .truncate(),
-            )
-            .on_hover_text(format!("{}\n{signer}", pr.image));
+                .on_hover_text(format!("{}\n{signer}", pr.image));
+            });
         }
         ui.add_space(8.0);
-        // A bar that's always there, so "more below" never hides.
+        // A bar only when there's more than fits (the fade says so too).
         // Room between the text and the bar, so a long path never touches it.
         ui.spacing_mut().scroll = egui::style::ScrollStyle {
             dormant_handle_opacity: 1.0,
             bar_inner_margin: 12.0,
+            bar_width: 6.0,
             ..egui::style::ScrollStyle::solid()
         };
         let view_h = ui.available_height();
         let out = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
             .show(ui, |ui| {
                 // Content y, not screen y: the same at every scroll offset.
                 FOLD.with(|f| f.set(Some((ui.min_rect().top(), view_h))));
@@ -1319,8 +1355,10 @@ impl App {
                 FOLD.with(|f| f.set(None));
                 last_choice
             });
-        // More below: the last lines fade out instead of being cut.
         let r = out.inner_rect;
+        let over = out.content_size.y > r.height() + 1.0;
+        ui.data_mut(|m| m.insert_temp(ui.make_persistent_id("detail-bar"), over));
+        // More below: the last lines fade out instead of being cut.
         if out.state.clamped_offset().y + r.height() < out.content_size.y - 1.0 {
             let fade =
                 egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - FADE), r.right_bottom());
@@ -1882,7 +1920,13 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
             let waiting: Vec<Color32> = hit.iter().filter_map(|h| h.2).collect();
             if let Some(&c) = waiting.first() {
                 ui.label(RichText::new("·").color(p.dim));
-                ui.label(RichText::new(format!("{} waiting for you", waiting.len())).color(c));
+                ui.label(
+                    RichText::new(match waiting.len() {
+                        1 => "1 needs your decision".to_string(),
+                        n => format!("{n} need your decision"),
+                    })
+                    .color(c),
+                );
             }
         });
         return;
@@ -1910,101 +1954,111 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
             card_head(ui, I_BAIT, "Decoys");
             count_badge(ui, live.len());
         });
-        ui.add(
-            egui::Label::new(
-                RichText::new(
-                    "Fake secrets placed where stealers look. Nothing you use needs them.",
-                )
-                .font(FontId::proportional(DECOY_TEXT))
-                .color(p.dim),
-            )
-            .wrap(),
-        );
-        if !named {
-            ui.add_space(2.0);
-            ui.horizontal(hidden);
-            return;
-        }
-        ui.add_space(2.0);
-        let key = ui.make_persistent_id("decoys-all");
-        let all_rows = ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(false);
-        // One row of names in a short window, two otherwise, then "+N more"
-        // (which opens the rest).
-        let max_rows = match (all_rows, compact()) {
-            (true, _) => usize::MAX,
-            (false, true) => 1,
-            (false, false) => 2,
-        };
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            let mut row = 1;
-            let mut in_row = 0;
-            for (i, b) in live.iter().enumerate() {
-                let ok = b.status == "ok";
-                let opened = hit.iter().find(|h| h.0 == b.name);
-                let c = opened.and_then(|h| h.2);
-                let mut job = egui::text::LayoutJob::default();
-                let mut f = egui::TextFormat::simple(
-                    icon_font(10.5),
-                    match (ok, c) {
-                        (_, Some(c)) => c,
-                        (true, None) => p.dim,
-                        (false, None) => p.warn,
-                    },
-                );
-                f.valign = egui::Align::Center;
-                job.append(if ok { I_BAIT } else { I_WARN }, 0.0, f);
-                let mut f = egui::TextFormat::simple(FontId::proportional(DECOY_TEXT), p.text);
-                f.valign = egui::Align::Center;
-                job.append(&b.name, 6.0, f.clone());
-                if let Some(h) = opened {
-                    f.color = c.unwrap_or(p.dim);
-                    job.append(&format!(" · {}", h.1), 0.0, f);
-                }
-                let galley = ui.fonts_mut(|f| f.layout_job(job));
-                // A chip never breaks: it moves to the next line whole.
-                let left = live.len() - i - 1;
-                let need = galley.size().x
-                    + 18.0
-                    + if left > 0 && row >= max_rows {
-                        80.0
+        indented(ui, |ui| {
+            ui.add(
+                egui::Label::new(
+                    // A short window: the first sentence only, on one line.
+                    RichText::new(if compact() {
+                        "Fake secrets placed where stealers look."
                     } else {
-                        0.0
-                    };
-                if in_row > 0 && ui.available_size_before_wrap().x < need {
-                    // An opened decoy is never hidden: it takes another row.
-                    if row >= max_rows && opened.is_none() {
-                        let r = ui
-                            .link(
-                                RichText::new(format!("+{} more", live.len() - i))
-                                    .font(FontId::proportional(DECOY_TEXT)),
-                            )
-                            .on_hover_text("Show every decoy");
-                        focus_ring(ui, &r, 4);
-                        if r.clicked() {
-                            ui.data_mut(|m| m.insert_temp(key, true));
-                        }
-                        break;
-                    }
-                    ui.end_row();
-                    row += 1;
-                    in_row = 0;
-                }
-                in_row += 1;
-                Frame::new()
-                    .stroke(Stroke::new(1.0, c.unwrap_or(p.border)))
-                    .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::symmetric(8, 3))
-                    .show(ui, |ui| {
-                        ui.add(egui::Label::new(galley).selectable(false));
+                        "Fake secrets placed where stealers look. Nothing you use needs them."
                     })
-                    .response
-                    .on_hover_text(match (ok, opened) {
-                        (_, Some(h)) => format!("Opened in a listed alert: {}", h.1),
-                        (true, None) => "In place".to_string(),
-                        (false, None) => "Missing or changed".to_string(),
-                    });
+                    .font(FontId::proportional(DECOY_TEXT))
+                    .color(p.dim),
+                )
+                .wrap(),
+            );
+            if !named {
+                ui.add_space(2.0);
+                ui.horizontal(hidden);
+                return;
             }
+            ui.add_space(2.0);
+            let key = ui.make_persistent_id("decoys-all");
+            let all_rows = ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(false);
+            // One row of names in a short window, two otherwise, then "+N more"
+            // (which opens the rest).
+            let max_rows = match (all_rows, compact()) {
+                (true, _) => usize::MAX,
+                (false, true) => 1,
+                (false, false) => 2,
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, if compact() { 4.0 } else { 6.0 });
+                let mut row = 1;
+                let mut in_row = 0;
+                for (i, b) in live.iter().enumerate() {
+                    let ok = b.status == "ok";
+                    let opened = hit.iter().find(|h| h.0 == b.name);
+                    let c = opened.and_then(|h| h.2);
+                    let mut job = egui::text::LayoutJob::default();
+                    let mut f = egui::TextFormat::simple(
+                        icon_font(10.5),
+                        match (ok, c) {
+                            (_, Some(c)) => c,
+                            (true, None) => p.dim,
+                            (false, None) => p.warn,
+                        },
+                    );
+                    f.valign = egui::Align::Center;
+                    job.append(if ok { I_BAIT } else { I_WARN }, 0.0, f);
+                    let mut f = egui::TextFormat::simple(FontId::proportional(DECOY_TEXT), p.text);
+                    f.valign = egui::Align::Center;
+                    job.append(&b.name, 6.0, f.clone());
+                    if let Some(h) = opened {
+                        f.color = c.unwrap_or(p.dim);
+                        job.append(&format!(" · {}", h.1), 0.0, f);
+                    }
+                    let galley = ui.fonts_mut(|f| f.layout_job(job));
+                    // A chip never breaks: it moves to the next line whole.
+                    let left = live.len() - i - 1;
+                    let need = galley.size().x
+                        + 18.0
+                        + if left > 0 && row >= max_rows {
+                            80.0
+                        } else {
+                            0.0
+                        };
+                    if in_row > 0 && ui.available_size_before_wrap().x < need {
+                        // An opened decoy is never hidden: it takes another row.
+                        if row >= max_rows && opened.is_none() {
+                            // "+N more" whole: on the next line if not here.
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                            if ui.available_size_before_wrap().x < 64.0 {
+                                ui.end_row();
+                            }
+                            let r = ui
+                                .link(
+                                    RichText::new(format!("+{} more", live.len() - i))
+                                        .font(FontId::proportional(DECOY_TEXT)),
+                                )
+                                .on_hover_text("Show every decoy");
+                            focus_ring(ui, &r, 4);
+                            if r.clicked() {
+                                ui.data_mut(|m| m.insert_temp(key, true));
+                            }
+                            break;
+                        }
+                        ui.end_row();
+                        row += 1;
+                        in_row = 0;
+                    }
+                    in_row += 1;
+                    Frame::new()
+                        .stroke(Stroke::new(1.0, c.unwrap_or(p.border)))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(8, if compact() { 2 } else { 3 }))
+                        .show(ui, |ui| {
+                            ui.add(egui::Label::new(galley).selectable(false));
+                        })
+                        .response
+                        .on_hover_text(match (ok, opened) {
+                            (_, Some(h)) => format!("Opened in a listed alert: {}", h.1),
+                            (true, None) => "In place".to_string(),
+                            (false, None) => "Missing or changed".to_string(),
+                        });
+                }
+            });
         });
     }
 }
@@ -2065,7 +2119,7 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
         let bg = ui.painter().add(Shape::Noop);
         let mut label_x = 0.0;
         let row = ui.horizontal(|ui| {
-            ui.label(icon(ico, 14.0, c));
+            lead_icon(ui, icon(ico, 14.0, c));
             label_x = ui
                 .label(RichText::new(&head).font(semibold(14.5)))
                 .rect
@@ -2116,7 +2170,7 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
         let sp = ui.spacing().item_spacing.y;
         if open {
             ui.spacing_mut().item_spacing.y = 3.0;
-            let indent = ui.spacing().item_spacing.x + 14.0;
+            let indent = INDENT;
             for (ok, name, detail, tip) in rows {
                 let mut t = egui::text::LayoutJob::default();
                 t.append(&name, 0.0, egui::TextFormat::simple(semibold(13.5), p.text));
@@ -2152,7 +2206,7 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
             .and_then(|u| u.updated_at)
             .filter(|t| Local::now() - *t < chrono::Duration::days(7));
         ui.horizontal(|ui| {
-            ui.label(icon(I_UPDATE, 14.0, if auto { p.good } else { p.dim }));
+            lead_icon(ui, icon(I_UPDATE, 14.0, if auto { p.good } else { p.dim }));
             ui.label(RichText::new("Automatic updates").font(semibold(14.5)));
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 let text = match (auto, updated) {

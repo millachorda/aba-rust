@@ -285,7 +285,7 @@ fn state_words_and_reassurance() {
     let words: Vec<_> = d.alerts.iter().map(decoy_outcome).collect();
     assert_eq!(
         words,
-        ["waiting for you", "allowed once", "Windows, harmless"]
+        ["needs your decision", "allowed once", "Windows, harmless"]
     );
     assert_eq!(decoy_outcome(&x), "resolved");
     let d = demo(false, Local::now());
@@ -309,5 +309,28 @@ fn state_words_and_reassurance() {
     assert_eq!(
         hero_line(&d.alerts[0], None),
         "free-game-setup.exe opened Chrome Login Data, a decoy."
+    );
+}
+
+#[test]
+fn limited_lines_count_every_alert() {
+    let (h, s) = limited_lines(3, 1);
+    assert_eq!(h, "1 of 3 alerts needs an administrator to decide.");
+    assert!(s.starts_with("The other 2 need nothing from you."));
+    let (h, s) = limited_lines(2, 1);
+    assert_eq!(h, "1 of 2 alerts needs an administrator to decide.");
+    assert!(s.starts_with("The other one needs"));
+    assert_eq!(
+        limited_lines(1, 1).0,
+        "1 alert needs an administrator to decide."
+    );
+    assert_eq!(
+        limited_lines(3, 3).0,
+        "All 3 alerts need an administrator to decide."
+    );
+    assert_eq!(limited_lines(3, 0).0, "All 3 alerts are answered.");
+    assert_eq!(
+        limited_lines(4, 2).0,
+        "2 of 4 alerts need an administrator to decide."
     );
 }
