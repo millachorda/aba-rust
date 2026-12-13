@@ -225,9 +225,8 @@ fn a_waiting_alert_outranks_everything_it_caused() {
                 .to_string()
         )
     );
-    assert_eq!(review_title(1, false), "1 alert needs your decision");
-    assert_eq!(review_title(2, false), "2 alerts need your decision");
-    assert_eq!(review_title(1, true), "1 alert needs an administrator");
+    assert_eq!(review_title(1), "1 alert needs your decision");
+    assert_eq!(review_title(2), "2 alerts need your decision");
     let mut d = d;
     d.alerts[0].tier = TIER_WARN;
     assert_eq!(badge(&d, now).0, Badge::Review { critical: false });

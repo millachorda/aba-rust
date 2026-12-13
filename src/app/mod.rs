@@ -183,17 +183,13 @@ pub fn waiting(d: &StatusData) -> (usize, Option<&Alert>) {
     (w.count(), newest)
 }
 
-/// review_title: the hero's headline while alerts wait.
-pub fn review_title(n: usize, limited: bool) -> String {
-    let who = if limited {
-        "an administrator"
-    } else {
-        "your decision"
-    };
+/// review_title: the hero's headline while alerts wait (the same without
+/// administrator rights: the button under it says how to decide).
+pub fn review_title(n: usize) -> String {
     if n == 1 {
-        format!("1 alert needs {who}")
+        "1 alert needs your decision".to_string()
     } else {
-        format!("{n} alerts need {who}")
+        format!("{n} alerts need your decision")
     }
 }
 

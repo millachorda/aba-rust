@@ -73,7 +73,7 @@ const LIGHT: Pal = Pal {
     fill: Color32::from_rgb(0x0a, 0x64, 0xd6),
     on_accent: Color32::WHITE,
     good: Color32::from_rgb(0x11, 0x63, 0x29),
-    warn: Color32::from_rgb(0x7a, 0x4f, 0x00),
+    warn: Color32::from_rgb(0x92, 0x50, 0x00),
     bad: Color32::from_rgb(0xa4, 0x0e, 0x26),
     info: Color32::from_rgb(0x05, 0x50, 0xae),
 };
@@ -342,6 +342,28 @@ fn chip(ui: &mut Ui, text: &str, c: Color32) -> Response {
         .response
 }
 
+/// tier_chip: an alert's severity, outlined in its colour (no fill: the
+/// filled chip is kept for what needs you).
+fn tier_chip(ui: &mut Ui, a: &Alert) -> Response {
+    let c = Pal::of(ui).tier(&a.tier);
+    Frame::new()
+        .stroke(Stroke::new(1.0, c))
+        .corner_radius(CornerRadius::same(9))
+        .inner_margin(Margin::symmetric(7, 1))
+        .show(ui, |ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(app::tier_word(&a.tier))
+                        .font(semibold(11.5))
+                        .color(c),
+                )
+                .wrap_mode(egui::TextWrapMode::Extend)
+                .selectable(false),
+            );
+        })
+        .response
+}
+
 /// state_chip: an alert's status with an icon, so it doesn't rely on colour
 /// at all. Neutral and outlined, except a waiting one: in its severity's
 /// colour, so the row that needs you stands out.
@@ -449,13 +471,6 @@ fn paint_shield(ui: &mut Ui, size: f32, c: Color32, b: Badge, pulse: Option<f32>
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     let painter = ui.painter().clone();
     let at = |u: f32, v: f32| Pos2::new(rect.left() + u * size, rect.top() + v * size);
-    if let Some(t) = pulse {
-        painter.circle_filled(
-            rect.center(),
-            size * (0.46 + 0.1 * t),
-            c.gamma_multiply(0.25 * (1.0 - t)),
-        );
-    }
     let outline = |inset: f32| -> Vec<Pos2> {
         let (top, bottom, half) = (0.06 + inset, 0.95 - inset * 1.4, 0.40 - inset);
         let mid = 0.47;
@@ -477,6 +492,13 @@ fn paint_shield(ui: &mut Ui, size: f32, c: Color32, b: Badge, pulse: Option<f32>
         pts
     };
     painter.add(Shape::convex_polygon(outline(0.0), c, Stroke::NONE));
+    // The pulse: the shield's own edge, growing and fading (no halo).
+    if let Some(t) = pulse {
+        painter.add(Shape::closed_line(
+            outline(-0.05 * t),
+            Stroke::new(2.0, c.gamma_multiply(0.6 * (1.0 - t))),
+        ));
+    }
     let face = c.lerp_to_gamma(Color32::WHITE, 0.14);
     painter.add(Shape::convex_polygon(outline(0.05), face, Stroke::NONE));
     let w = Stroke::new(size * 0.08, Color32::WHITE);
@@ -724,7 +746,7 @@ impl App {
                     } else if b == Badge::Protected {
                         "You're protected".to_string()
                     } else if let Badge::Review { .. } = b {
-                        app::review_title(app::waiting(d).0, d.limited)
+                        app::review_title(app::waiting(d).0)
                     } else {
                         b.label().to_string()
                     };
@@ -951,15 +973,11 @@ impl App {
                 "Nothing has opened your decoys.",
             );
         } else {
-            // Both counts from the public summary, so they always agree.
-            let all = match d.alert_count {
-                1 => "1 alert".to_string(),
-                n => format!("{n} alerts"),
-            };
+            // From the public summary, like the badge's count.
             let title = match d.open_count {
-                0 => format!("{all} · all answered"),
-                1 => format!("{all} · 1 needs an administrator"),
-                n => format!("{all} · {n} need an administrator"),
+                0 => "All answered".to_string(),
+                1 => "1 needs an administrator to decide".to_string(),
+                n => format!("{n} need an administrator to decide"),
             };
             empty(
                 ui,
@@ -1056,7 +1074,7 @@ impl App {
                     });
                 });
                 ui.horizontal(|ui| {
-                    chip(ui, app::tier_word(&a.tier), tc);
+                    tier_chip(ui, a);
                     state_chip(ui, a);
                     let what = a.baits.first().map_or(String::new(), |h| {
                         if a.baits.len() > 1 {
@@ -1123,7 +1141,7 @@ impl App {
         let tc = p.tier(&a.tier);
         // The pill, then the 32 px close button put on the pill's centre line.
         let pill = ui
-            .horizontal(|ui| chip(ui, app::tier_word(&a.tier), tc))
+            .horizontal(|ui| tier_chip(ui, a))
             .inner
             .rect;
         let at = egui::Rect::from_center_size(
@@ -1167,7 +1185,7 @@ impl App {
             } else if sig.signed {
                 "Invalid signature".to_string()
             } else {
-                "Not signed".to_string()
+                "No verified publisher".to_string()
             };
             let font = FontId::proportional(13.0);
             let tail = format!("  ·  {signer}");
@@ -1365,7 +1383,11 @@ impl App {
                         }
                     })
                     .response
-                    .on_hover_text("More: version, uninstall");
+                    .on_hover_text("Settings and more");
+                // Screen readers hear its name, not the "⋯" glyph.
+                r.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, "Settings and more")
+                });
                 focus_ring(ui, &r, 4);
                 ui.label(RichText::new(&ver).small().color(p.dim));
             });
@@ -1397,8 +1419,13 @@ fn did(ui: &mut Ui, a: &Alert, p: Pal) {
             );
         }
         if a.latency_ms > 0 {
+            let when = if a.latency_ms < 1000 {
+                format!("Within a split second ({} ms)", a.latency_ms)
+            } else {
+                format!("{} ms after it opened the decoy", a.latency_ms)
+            };
             ui.label(
-                RichText::new(format!("{} ms after it opened the decoy", a.latency_ms))
+                RichText::new(when)
                     .small()
                     .color(p.dim),
             );
@@ -1975,9 +2002,13 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
         let key = ui.make_persistent_id(("health-open", bad > 0));
         let open = ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(bad > 0);
         let bg = ui.painter().add(Shape::Noop);
+        let mut label_x = 0.0;
         let row = ui.horizontal(|ui| {
             ui.label(icon(ico, 14.0, c));
-            ui.label(RichText::new(&head).font(semibold(14.5)));
+            label_x = ui
+                .label(RichText::new(&head).font(semibold(14.5)))
+                .rect
+                .left();
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(icon(
                     if open { I_CHEVRON_UP } else { I_CHEVRON_DOWN },
@@ -2008,6 +2039,16 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
         if r.clicked() {
             ui.data_mut(|m| m.insert_temp(key, !open));
         }
+        // When the service last reported in, under the summary's words.
+        let seen = d.state.as_ref().and_then(|s| s.heartbeat).map_or(
+            "Not checked yet".to_string(),
+            |t| format!("Last checked: {}", app::ago(t, Local::now()).to_lowercase()),
+        );
+        ui.horizontal(|ui| {
+            ui.add_space((label_x - ui.cursor().left()).max(0.0));
+            ui.label(RichText::new(seen).small().color(p.dim))
+                .on_hover_text("When ABA's service last reported in.");
+        });
         let sp = ui.spacing().item_spacing.y;
         if open {
             ui.spacing_mut().item_spacing.y = 3.0;
@@ -2060,18 +2101,7 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
                 ui.label(RichText::new(text).color(if auto { p.good } else { p.dim }));
             });
         });
-        // When the service last reported in: the card's last line.
-        let seen = d.state.as_ref().and_then(|s| s.heartbeat).map_or(
-            "Service hasn't checked in yet".to_string(),
-            |t| {
-                format!(
-                    "Service checked in: {}",
-                    app::ago(t, Local::now()).to_lowercase()
-                )
-            },
-        );
-        ui.label(RichText::new(seen).small().color(p.dim))
-            .on_hover_text("When ABA's service last reported in.");
+
         pad_to(ui, extra)
     })
     .inner
