@@ -75,6 +75,7 @@ pub(super) fn cmd(use_: &str, short: &str) -> Command {
         .disable_version_flag(true)
         .disable_help_subcommand(true)
         .args_conflicts_with_subcommands(true)
+        .args_override_self(true)
         .arg(
             Arg::new(ARGS)
                 .num_args(0..)
@@ -114,14 +115,7 @@ impl CmdExt for Command {
         self.subcommand(c)
     }
     fn bool_flag(self, name: &str, short: Option<char>, usage: &str, def: bool) -> Command {
-        let mut a = Arg::new(name.to_string())
-            .long(name.to_string())
-            .num_args(0..=1)
-            .require_equals(true)
-            .default_missing_value("true")
-            .default_value(if def { "true" } else { "false" })
-            .value_name("bool")
-            .action(ArgAction::Set)
+        let mut a = bool_shape(Arg::new(name.to_string()).long(name.to_string()), def)
             .help(usage.to_string());
         if let Some(s) = short {
             a = a.short(s);
@@ -166,6 +160,16 @@ impl CmdExt for Command {
                 .help(usage.to_string()),
         )
     }
+}
+
+/// A pflag bool: `--x`, `--x=false`, `--x=T`... (NoOptDefVal "true").
+pub(super) fn bool_shape(a: Arg, def: bool) -> Arg {
+    a.num_args(0..=1)
+        .require_equals(true)
+        .default_missing_value("true")
+        .default_value(if def { "true" } else { "false" })
+        .value_name("bool")
+        .action(ArgAction::Set)
 }
 
 // ---- reading flags (the values were checked by `parse`) ----
@@ -285,61 +289,22 @@ pub(super) fn parse(
     argv: &[String],
     root_help: &dyn Fn(&Command) -> String,
 ) -> anyhow::Result<Invocation> {
-    let mut full = vec![root.get_name().to_string()];
-    full.extend(argv.iter().cloned());
-    let m = match root.clone().try_get_matches_from(&full) {
-        Ok(m) => m,
-        Err(e) => return Err(anyhow::anyhow!(clap_error(root, &e, argv))),
-    };
-    // The command that runs, and its matches.
-    let mut path: Vec<&Command> = vec![root];
-    let mut leaf_m = &m;
-    while let Some((name, sub)) = leaf_m.subcommand() {
-        let cur = *path.last().unwrap();
-        let Some(c) = cur.find_subcommand(name) else {
-            break;
-        };
-        path.push(c);
-        leaf_m = sub;
-    }
+    // cobra's ExecuteC: Find picks the command, then its execute parses the
+    // rest with that command's flags only.
+    let (path, rest) = find(root, argv)?;
     let leaf = *path.last().unwrap();
-
-    // `aba help [command]`.
-    if path.len() == 2 && leaf.get_name() == "help" {
-        let topic = args(leaf_m);
-        let mut c = root;
-        let mut cpath = vec![root];
-        for t in &topic {
-            match c.get_subcommands().find(|s| s.get_name() == t) {
-                Some(s) => {
-                    c = s;
-                    cpath.push(s);
-                }
-                None => break,
-            }
+    let scan = parse_flags(&path, &rest)?;
+    let help_of = |p: &[&Command]| {
+        if p.len() == 1 {
+            root_help(root)
+        } else {
+            help(p)
         }
-        if cpath.len() - 1 < topic.len() {
-            let quoted: Vec<String> = topic.iter().map(|t| format!("`{t}`")).collect();
-            return Ok(Invocation::PrintErr(format!(
-                "Unknown help topic [{}]\n{}",
-                quoted.join(" "),
-                usage_string(&[root])
-            )));
-        }
-        if cpath.len() == 1 {
-            return Ok(Invocation::Print(root_help(root)));
-        }
-        return Ok(Invocation::Print(help(&cpath)));
+    };
+    if scan.boolean("help") {
+        return Ok(Invocation::Print(help_of(&path)));
     }
-
-    check_flags(leaf, leaf_m)?;
-    if leaf_m.get_flag("help") {
-        if path.len() == 1 {
-            return Ok(Invocation::Print(root_help(root)));
-        }
-        return Ok(Invocation::Print(help(&path)));
-    }
-    if path.len() == 1 && leaf_m.get_flag("version") {
+    if path.len() == 1 && scan.boolean("version") {
         return Ok(Invocation::Print(format!(
             "A Better Antivirus {}\n",
             super::version()
@@ -349,14 +314,28 @@ pub(super) fn parse(
     if rule == Rule::NotRunnable {
         return Ok(Invocation::Print(help(&path)));
     }
+
+    // `aba help [command]`: Find on the words, as cobra's help command does.
+    if path.len() == 2 && leaf.get_name() == "help" {
+        let topic = &scan.args;
+        return Ok(match find(root, topic) {
+            Ok((p, _)) => Invocation::Print(help_of(&p)),
+            Err(_) => Invocation::PrintErr(format!(
+                "Unknown help topic {}\n{}",
+                go_quote_list(topic),
+                usage_string(&[root])
+            )),
+        });
+    }
+
     if path.len() > 1 {
-        let a = positionals(leaf, leaf_m);
+        let a = &scan.args;
         let n = a.len();
         let bad = match rule {
             Rule::NoArgs if n > 0 => Some(format!(
-                "unknown command {:?} for {:?}",
-                a[0],
-                command_path(&path)
+                "unknown command {} for {}",
+                go_quote(&a[0]),
+                go_quote(&command_path(&path))
             )),
             Rule::Exact(k) if n != k => Some(format!("accepts {k} arg(s), received {n}")),
             Rule::Max(k) if n > k => Some(format!("accepts at most {k} arg(s), received {n}")),
@@ -369,19 +348,277 @@ pub(super) fn parse(
             anyhow::bail!(b);
         }
     }
+
+    // clap only builds the matches the commands read.
+    let mut full = vec![root.get_name().to_string()];
+    full.extend(argv.iter().cloned());
+    let m = match root.clone().try_get_matches_from(&full) {
+        Ok(m) => m,
+        Err(e) => return Err(anyhow::anyhow!(clap_error(root, &e, argv))),
+    };
+    let mut clap_path = vec![root.get_name()];
+    let mut cur = &m;
+    while let Some((name, sub)) = cur.subcommand() {
+        clap_path.push(name);
+        cur = sub;
+    }
+    if clap_path != path.iter().map(|c| c.get_name()).collect::<Vec<_>>() {
+        // shortcut: only reachable with `-h <cmd> ... --help=false` (cobra
+        // then runs the parent with the words as args); shown as help instead
+        // of running anything. Upgrade if someone ever relies on it.
+        return Ok(Invocation::Print(help_of(&path)));
+    }
     Ok(Invocation::Run(m))
 }
 
-/// The values of every positional of c, in order (a plain-clap command's
-/// own positionals, then the catch-all).
-fn positionals(c: &Command, m: &ArgMatches) -> Vec<String> {
+/// The flags pflag knows for the last command of path: its own and the
+/// persistent (clap global) ones of its parents. At Find time cobra hasn't
+/// added help and version yet (InitDefaultHelpFlag/VersionFlag run in
+/// execute), so `at_find` leaves them out.
+fn flag_set<'a>(path: &[&'a Command], at_find: bool) -> Vec<&'a Arg> {
+    let leaf = *path.last().unwrap();
+    let mut out: Vec<&Arg> = leaf
+        .get_arguments()
+        .filter(|a| !a.is_positional())
+        .collect();
+    for p in &path[..path.len() - 1] {
+        out.extend(p.get_arguments().filter(|a| a.is_global_set()));
+    }
+    if at_find {
+        out.retain(|a| !matches!(a.get_id().as_str(), "help" | "version"));
+    }
+    out
+}
+
+fn by_long<'a>(flags: &[&'a Arg], name: &str) -> Option<&'a Arg> {
+    flags.iter().copied().find(|a| a.get_long() == Some(name))
+}
+
+/// pflag looks shorthands up by their first byte.
+fn by_short<'a>(flags: &[&'a Arg], c: u8) -> Option<&'a Arg> {
+    flags
+        .iter()
+        .copied()
+        .find(|a| a.get_short().is_some_and(|s| s.is_ascii() && s as u8 == c))
+}
+
+/// cobra's hasNoOptDefVal/shortHasNoOptDefVal: a flag that takes no value
+/// (here, the bools). False for a flag that doesn't exist.
+fn no_opt(a: Option<&Arg>) -> bool {
+    a.is_some_and(|a| flag_type(a) == "bool")
+}
+
+/// A `--name` or `-x` token whose next word cobra's Find takes as its value.
+fn takes_next(s: &str, flags: &[&Arg]) -> bool {
+    if s.contains('=') {
+        return false;
+    }
+    if let Some(name) = s.strip_prefix("--") {
+        return !no_opt(by_long(flags, name));
+    }
+    s.starts_with('-') && s.len() == 2 && !no_opt(by_short(flags, s.as_bytes()[1]))
+}
+
+/// cobra's stripFlags: the words of args that aren't flags or flag values.
+fn strip_flags(args: &[String], flags: &[&Arg]) -> Vec<String> {
     let mut out = Vec::new();
-    for a in c.get_positionals() {
-        if let Ok(Some(v)) = m.try_get_raw(a.get_id().as_str()) {
-            out.extend(v.map(|x| x.to_string_lossy().into_owned()));
+    let mut i = 0;
+    while i < args.len() {
+        let s = &args[i];
+        i += 1;
+        if s == "--" {
+            break;
+        }
+        if takes_next(s, flags) {
+            if args.len() - i <= 1 {
+                break;
+            }
+            i += 1;
+            continue;
+        }
+        if !s.is_empty() && !s.starts_with('-') {
+            out.push(s.clone());
         }
     }
     out
+}
+
+/// cobra's argsMinusFirstX: args without the first word x.
+fn args_minus_first_x(args: &[String], x: &str, flags: &[&Arg]) -> Vec<String> {
+    let mut pos = 0;
+    while pos < args.len() {
+        let s = &args[pos];
+        if s == "--" {
+            break;
+        }
+        if takes_next(s, flags) {
+            pos += 2;
+            continue;
+        }
+        if !s.starts_with('-') && s == x {
+            let mut out = args.to_vec();
+            out.remove(pos);
+            return out;
+        }
+        pos += 1;
+    }
+    args.to_vec()
+}
+
+/// cobra's Command.Find: the command args name, and the args left for it.
+/// Its error is legacyArgs': a word at the root that isn't a command.
+fn find<'a>(root: &'a Command, args: &[String]) -> anyhow::Result<(Vec<&'a Command>, Vec<String>)> {
+    let mut path = vec![root];
+    let mut a = args.to_vec();
+    loop {
+        let c = *path.last().unwrap();
+        let flags = flag_set(&path, true);
+        let words = strip_flags(&a, &flags);
+        let Some(next) = words.first() else { break };
+        let Some(sub) = c.find_subcommand(next) else {
+            break;
+        };
+        a = args_minus_first_x(&a, next, &flags);
+        path.push(sub);
+    }
+    // legacyArgs: only commands without Args (the root here), and only at
+    // the root does a stray word fail.
+    if path.len() == 1 && root.has_subcommands() {
+        let words = strip_flags(&a, &flag_set(&path, true));
+        if let Some(w) = words.first() {
+            anyhow::bail!(unknown_command(root, w));
+        }
+    }
+    Ok((path, a))
+}
+
+/// What pflag parsed: the last value of each flag given, and the args.
+struct Scan {
+    vals: Vec<(String, String)>,
+    args: Vec<String>,
+}
+
+impl Scan {
+    fn boolean(&self, id: &str) -> bool {
+        self.vals
+            .iter()
+            .rev()
+            .find(|(k, _)| k == id)
+            .and_then(|(_, v)| parse_bool(v))
+            .unwrap_or(false)
+    }
+}
+
+/// pflag's FlagSet.Parse of args with the flags of the last command of path,
+/// errors and all (the first one wins, in command line order).
+fn parse_flags(path: &[&Command], args: &[String]) -> anyhow::Result<Scan> {
+    let flags = flag_set(path, false);
+    let mut sc = Scan {
+        vals: Vec::new(),
+        args: Vec::new(),
+    };
+    let set = |sc: &mut Scan, a: &Arg, v: &str| -> anyhow::Result<()> {
+        let err = match flag_type(a) {
+            "bool" if parse_bool(v).is_none() => Some(format!(
+                "strconv.ParseBool: parsing {}: invalid syntax",
+                go_quote(v)
+            )),
+            "int" => parse_int(v)
+                .err()
+                .map(|why| format!("strconv.ParseInt: parsing {}: {why}", go_quote(v))),
+            _ => None,
+        };
+        if let Some(err) = err {
+            let long = a.get_long().unwrap_or_default();
+            let shown = match a.get_short() {
+                Some(s) => format!("-{s}, --{long}"),
+                None => format!("--{long}"),
+            };
+            anyhow::bail!(
+                "invalid argument {} for {} flag: {err}",
+                go_quote(v),
+                go_quote(&shown)
+            );
+        }
+        sc.vals.push((a.get_id().to_string(), v.to_string()));
+        Ok(())
+    };
+    let mut i = 0;
+    while i < args.len() {
+        let s = &args[i];
+        i += 1;
+        if s.len() < 2 || !s.starts_with('-') {
+            sc.args.push(s.clone());
+            continue;
+        }
+        if s == "--" {
+            sc.args.extend(args[i..].iter().cloned());
+            break;
+        }
+        if let Some(name) = s.strip_prefix("--") {
+            if name.starts_with(['-', '=']) {
+                anyhow::bail!("bad flag syntax: {s}");
+            }
+            let (name, val) = match name.split_once('=') {
+                Some((n, v)) => (n, Some(v)),
+                None => (name, None),
+            };
+            let Some(a) = by_long(&flags, name) else {
+                anyhow::bail!("unknown flag: --{name}");
+            };
+            let v = match val {
+                Some(v) => v.to_string(),
+                None if flag_type(a) == "bool" => "true".into(),
+                None if i < args.len() => {
+                    i += 1;
+                    args[i - 1].clone()
+                }
+                None => anyhow::bail!("flag needs an argument: --{name}"),
+            };
+            set(&mut sc, a, &v)?;
+            continue;
+        }
+        // A cluster of shorthands: `-yv`, `-ofile`, `-o=file`, `-o file`.
+        // The value of `-o file` is the word after the whole cluster.
+        let next = args.get(i).cloned();
+        let mut took_next = false;
+        let mut sh = &s.as_bytes()[1..];
+        while let Some(&c) = sh.first() {
+            let shown = String::from_utf8_lossy(sh).into_owned();
+            let Some(a) = by_short(&flags, c) else {
+                anyhow::bail!(
+                    "unknown shorthand flag: {} in -{shown}",
+                    go_quote_rune(char::from(c))
+                );
+            };
+            let v = if sh.len() > 2 && sh[1] == b'=' {
+                let v = String::from_utf8_lossy(&sh[2..]).into_owned();
+                sh = &[];
+                v
+            } else if flag_type(a) == "bool" {
+                sh = &sh[1..];
+                "true".into()
+            } else if sh.len() > 1 {
+                let v = String::from_utf8_lossy(&sh[1..]).into_owned();
+                sh = &[];
+                v
+            } else if let Some(n) = &next {
+                took_next = true;
+                sh = &[];
+                n.clone()
+            } else {
+                anyhow::bail!(
+                    "flag needs an argument: {} in -{shown}",
+                    go_quote_rune(char::from(c))
+                );
+            };
+            set(&mut sc, a, &v)?;
+        }
+        if took_next {
+            i += 1;
+        }
+    }
+    Ok(sc)
 }
 
 /// The cobra Args rule of the last command of path: the foreign table's,
@@ -426,6 +663,26 @@ pub(super) fn adopt(mut c: Command, path: &str) -> Command {
     if c.get_arguments().any(|a| a.get_id() == ARGS) {
         return c; // built with `cmd`
     }
+    // pflag's own shapes: bools take `=false`, values may start with '-',
+    // and a flag given twice keeps the last value.
+    c = c.args_override_self(true);
+    let flags: Vec<(String, bool)> = c
+        .get_arguments()
+        .filter(|a| !a.is_positional())
+        .map(|a| {
+            let id = a.get_id().to_string();
+            (id, matches!(a.get_action(), ArgAction::SetTrue))
+        })
+        .collect();
+    for (id, is_bool) in flags {
+        c = c.mut_arg(id, |a| {
+            if is_bool {
+                bool_shape(a, false)
+            } else {
+                a.allow_hyphen_values(true)
+            }
+        });
+    }
     let ids: Vec<String> = c
         .get_positionals()
         .map(|a| a.get_id().to_string())
@@ -456,41 +713,6 @@ fn rule_of(c: &Command) -> Rule {
         .find(|a| a.get_id() == ARGS)
         .and_then(|a| a.get_help().map(|h| Rule::parse(&h.to_string())))
         .unwrap_or(Rule::Any)
-}
-
-/// pflag's value checks for the flags given (clap took them as text).
-fn check_flags(c: &Command, m: &ArgMatches) -> anyhow::Result<()> {
-    for a in c.get_arguments() {
-        let id = a.get_id().as_str();
-        if a.is_positional() || !changed(m, id) {
-            continue;
-        }
-        let ty = flag_type(a);
-        let shown = match (a.get_short(), a.get_long()) {
-            (Some(s), Some(l)) => format!("-{s}, --{l}"),
-            (None, Some(l)) => format!("--{l}"),
-            _ => continue,
-        };
-        let Ok(Some(vals)) = m.try_get_raw(id) else {
-            continue;
-        };
-        for v in vals {
-            let v = v.to_string_lossy();
-            let err = match ty {
-                "bool" if parse_bool(&v).is_none() => {
-                    Some(format!("strconv.ParseBool: parsing {v:?}: invalid syntax"))
-                }
-                "int" => parse_int(&v)
-                    .err()
-                    .map(|why| format!("strconv.ParseInt: parsing {v:?}: {why}")),
-                _ => None,
-            };
-            if let Some(err) = err {
-                anyhow::bail!("invalid argument {v:?} for {shown:?} flag: {err}");
-            }
-        }
-    }
-    Ok(())
 }
 
 /// The pflag type of a flag (its value name; else guessed from the action).
@@ -565,7 +787,11 @@ fn clap_error(root: &Command, e: &clap::Error, argv: &[String]) -> String {
 
 /// `unknown command "x" for "aba"`, with cobra's suggestions.
 fn unknown_command(root: &Command, typed: &str) -> String {
-    let mut s = format!("unknown command {typed:?} for {:?}", root.get_name());
+    let mut s = format!(
+        "unknown command {} for {}",
+        go_quote(typed),
+        go_quote(root.get_name())
+    );
     let sugg: Vec<&str> = root
         .get_subcommands()
         .filter(|c| available(c))
@@ -784,7 +1010,7 @@ fn flag_usages(c: &Command, is_root: bool) -> String {
         let mut rest = usage;
         if !zero {
             if r.ty == "string" {
-                rest += &format!(" (default {:?})", r.def);
+                rest += &format!(" (default {})", go_quote(&r.def));
             } else {
                 rest += &format!(" (default {})", r.def);
             }
@@ -863,4 +1089,68 @@ pub(super) fn table(root: &Command) -> std::collections::HashMap<String, Vec<Fla
 /// strconv.Atoi.
 pub(super) fn parse_int_atoi(s: &str) -> Option<i64> {
     s.parse::<i64>().ok()
+}
+
+// ---- Go's quoting (strconv.Quote, %q) ----
+
+/// unicode.IsPrint: letters, marks, numbers, punctuation, symbols and the
+/// ASCII space.
+fn is_print(c: char) -> bool {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| regex::Regex::new(r"^[\p{L}\p{M}\p{N}\p{P}\p{S} ]$").unwrap());
+    let mut b = [0u8; 4];
+    re.is_match(c.encode_utf8(&mut b))
+}
+
+fn quote_with(s: impl Iterator<Item = char>, q: char) -> String {
+    let mut out = String::from(q);
+    for c in s {
+        if c == q || c == '\\' {
+            out.push('\\');
+            out.push(c);
+            continue;
+        }
+        if is_print(c) {
+            out.push(c);
+            continue;
+        }
+        let n = c as u32;
+        match c {
+            '\x07' => out += "\\a",
+            '\x08' => out += "\\b",
+            '\x0c' => out += "\\f",
+            '\n' => out += "\\n",
+            '\r' => out += "\\r",
+            '\t' => out += "\\t",
+            '\x0b' => out += "\\v",
+            _ if n < 0x20 || n == 0x7f => out += &format!("\\x{n:02x}"),
+            _ if n < 0x10000 => out += &format!("\\u{n:04x}"),
+            _ => out += &format!("\\U{n:08x}"),
+        }
+    }
+    out.push(q);
+    out
+}
+
+/// Go's `%q` of a string (strconv.Quote). Text from the command line is
+/// already UTF-8 here, so Go's `\xNN` for invalid bytes never comes up.
+pub(super) fn go_quote(s: &str) -> String {
+    quote_with(s.chars(), '"')
+}
+
+/// Go's `%q` of a rune (strconv.QuoteRune): `'x'`.
+pub(super) fn go_quote_rune(c: char) -> String {
+    quote_with(std::iter::once(c), '\'')
+}
+
+/// Go's `%#q` of a []string: `[`a` `b`]`, back-quoted when
+/// strconv.CanBackquote allows it.
+pub(super) fn go_quote_list(v: &[String]) -> String {
+    let one = |s: &String| {
+        let can = !s
+            .chars()
+            .any(|c| (c < ' ' && c != '\t') || c == '`' || c == '\u{7f}' || c == '\u{feff}');
+        if can { format!("`{s}`") } else { go_quote(s) }
+    };
+    format!("[{}]", v.iter().map(one).collect::<Vec<_>>().join(" "))
 }

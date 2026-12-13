@@ -42,7 +42,7 @@ mod ignore_windows_test;
 use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
 
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgMatches, Command};
 
 pub use elevate::ErrRelaunched;
 
@@ -209,25 +209,19 @@ pub(super) fn new_root() -> Command {
         .disable_help_flag(true)
         .disable_version_flag(true)
         .disable_help_subcommand(true)
+        .args_override_self(true)
+        .arg(cobra::bool_shape(Arg::new("help").short('h').long("help"), false).global(true))
+        .arg(cobra::bool_shape(
+            Arg::new("version").short('v').long("version"),
+            false,
+        ))
         .arg(
-            Arg::new("help")
-                .short('h')
-                .long("help")
-                .action(ArgAction::SetTrue)
-                .global(true),
-        )
-        .arg(
-            Arg::new("version")
-                .short('v')
-                .long("version")
-                .action(ArgAction::SetTrue),
-        )
-        .arg(
-            Arg::new(&elevate::PAUSE_FLAG[2..])
-                .long(&elevate::PAUSE_FLAG[2..])
-                .action(ArgAction::SetTrue)
-                .hide(true)
-                .global(true),
+            cobra::bool_shape(
+                Arg::new(&elevate::PAUSE_FLAG[2..]).long(&elevate::PAUSE_FLAG[2..]),
+                false,
+            )
+            .hide(true)
+            .global(true),
         );
     let mut all: Vec<Option<Command>> = modules_commands().into_iter().map(Some).collect();
     let mut take = |name: &str| {
@@ -303,7 +297,7 @@ fn run(m: &ArgMatches) -> anyhow::Result<()> {
             return res;
         }
     }
-    anyhow::bail!("unknown command {name:?} for \"aba\"")
+    anyhow::bail!("unknown command {} for \"aba\"", cobra::go_quote(name))
 }
 
 fn run_root_cmds(name: &str, m: &ArgMatches) -> Option<anyhow::Result<()>> {

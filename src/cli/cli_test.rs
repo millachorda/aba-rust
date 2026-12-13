@@ -294,3 +294,358 @@ fn command_lines_abas_own_parts_use_parse() {
     let a = u.subcommand_matches("apply").expect("update apply");
     assert_eq!(cobra::string(a, "from"), "v1");
 }
+
+/// cobra's default help starts with Long when there is one: every Go command
+/// with a literal Long shows its first line on `--help`.
+#[test]
+fn help_shows_long() {
+    let Some(dir) = go_dir() else {
+        eprintln!("no Go source beside the port: skipped");
+        return;
+    };
+    let table = cobra::table(&new_root());
+    let use_re = regex::Regex::new(r#"Use:\s*"([^"]+)""#).unwrap();
+    let long_re = regex::Regex::new(r#"Long:\s*"([^"\\]*)"#).unwrap();
+    let mut checked = 0;
+    for f in [
+        "autopsy.go",
+        "commands.go",
+        "install.go",
+        "miners.go",
+        "report.go",
+        "update.go",
+    ] {
+        let src = std::fs::read_to_string(dir.join(f)).unwrap();
+        for l in long_re.captures_iter(&src) {
+            let at = l.get(0).unwrap().start();
+            let name = use_re
+                .captures_iter(&src[..at])
+                .last()
+                .map(|c| c[1].split_whitespace().next().unwrap().to_string())
+                .unwrap();
+            let first = &l[1];
+            let found = table
+                .keys()
+                .filter(|p| p.rsplit(' ').next() == Some(name.as_str()))
+                .any(|p| {
+                    let words: Vec<&str> = p.split(' ').skip(1).chain(["--help"]).collect();
+                    printed(&words).starts_with(first)
+                });
+            assert!(found, "{f}: `{name} --help` doesn't start with {first:?}");
+            checked += 1;
+        }
+    }
+    assert!(checked >= 12, "only {checked} Long texts found");
+    // cobra's own help command.
+    assert!(printed(&["help", "help"]).starts_with(
+        "Help provides help for any command in the application.\nSimply type aba help [path to command] for full details.\n\nUsage:\n  aba help [command] [flags]\n"
+    ));
+}
+
+/// pflag's bools take strconv.ParseBool values after `=`, on every bool
+/// flag: cobra's, the hidden root one and the plain-clap files' ones.
+#[test]
+fn every_bool_flag_takes_a_value() {
+    for v in [
+        "1", "0", "t", "f", "T", "F", "true", "false", "TRUE", "FALSE", "True", "False",
+    ] {
+        let want = super::cobra::parse_bool(v).unwrap();
+        let m = runs(&["install", &format!("--yes={v}")]);
+        assert_eq!(
+            cobra::boolean(m.subcommand_matches("install").unwrap(), "yes"),
+            want
+        );
+        let m = runs(&["install", &format!("-y={v}")]);
+        assert_eq!(
+            cobra::boolean(m.subcommand_matches("install").unwrap(), "yes"),
+            want
+        );
+        let m = runs(&["test", &format!("--elevated-pause={v}")]);
+        assert_eq!(
+            cobra::boolean(m.subcommand_matches("test").unwrap(), "elevated-pause"),
+            want
+        );
+        let m = runs(&["autopsy", "x", &format!("--now={v}")]);
+        assert_eq!(
+            cobra::boolean(m.subcommand_matches("autopsy").unwrap(), "now"),
+            want
+        );
+        let m = runs(&["reports", &format!("--no-browser={v}")]);
+        assert_eq!(
+            cobra::boolean(m.subcommand_matches("reports").unwrap(), "no-browser"),
+            want
+        );
+        // help and version too: false runs the command.
+        let h = parse(&["status", &format!("--help={v}")]).unwrap();
+        assert_eq!(matches!(h, Invocation::Print(_)), want, "--help={v}");
+        let h = parse(&[&format!("--version={v}")]).unwrap();
+        assert_eq!(matches!(h, Invocation::Print(_)), want, "--version={v}");
+    }
+    let m = runs(&["autopsy", "x", "--now"]);
+    assert!(cobra::boolean(
+        m.subcommand_matches("autopsy").unwrap(),
+        "now"
+    ));
+    // The last one given wins, as in pflag.
+    let m = runs(&["install", "--yes", "--yes=false"]);
+    assert!(!cobra::boolean(
+        m.subcommand_matches("install").unwrap(),
+        "yes"
+    ));
+    assert_eq!(
+        err(&["autopsy", "x", "--now=maybe"]),
+        "invalid argument \"maybe\" for \"--now\" flag: strconv.ParseBool: parsing \"maybe\": invalid syntax"
+    );
+    assert_eq!(
+        err(&["status", "--elevated-pause=2"]),
+        "invalid argument \"2\" for \"--elevated-pause\" flag: strconv.ParseBool: parsing \"2\": invalid syntax"
+    );
+    assert_eq!(
+        err(&["status", "--help=maybe"]),
+        "invalid argument \"maybe\" for \"-h, --help\" flag: strconv.ParseBool: parsing \"maybe\": invalid syntax"
+    );
+    // A string value may start with '-', as pflag takes the next word.
+    let m = runs(&["export-ioc", "x", "-o", "-out.json"]);
+    assert_eq!(
+        cobra::string(m.subcommand_matches("export-ioc").unwrap(), "output"),
+        "-out.json"
+    );
+}
+
+/// cobra's Find runs before help and version exist (they're added in
+/// execute), so `-v`/`-h` before a command take it as their value and the
+/// root gets the command line.
+#[test]
+fn root_flags_before_a_command() {
+    let version = format!("A Better Antivirus {}\n", super::version());
+    assert_eq!(printed(&["--version", "status"]), version);
+    assert_eq!(printed(&["-v", "status"]), version);
+    // Find took `kill` as -v's value, so `x` is a stray word at the root.
+    assert_eq!(
+        err(&["--version", "kill", "x"]),
+        "unknown command \"x\" for \"aba\""
+    );
+    let root = printed(&["--help"]);
+    assert_eq!(printed(&["-h", "status"]), root);
+    assert_eq!(printed(&["--help", "bait"]), root);
+    assert_eq!(err(&["--help", "bait", "list"]), err(&["list"]));
+    // The root's own flags aren't the commands'.
+    assert_eq!(err(&["status", "--version"]), "unknown flag: --version");
+    assert_eq!(err(&["status", "-v"]), "unknown shorthand flag: 'v' in -v");
+    // Persistent flags are known to Find: the command is found.
+    runs(&["--elevated-pause", "status"]);
+    // A parent's flag is not its child's (cobra's local flags).
+    assert_eq!(
+        err(&["--elevated-pause=x", "status"]),
+        "invalid argument \"x\" for \"--elevated-pause\" flag: strconv.ParseBool: parsing \"x\": invalid syntax"
+    );
+    // `-h` before a subcommand is the parent's help.
+    assert_eq!(
+        printed(&["bait", "-h", "list"]),
+        printed(&["bait", "--help"])
+    );
+    // A word that isn't a command after a flag Find takes as a value.
+    assert_eq!(err(&["--bogus", "status"]), "unknown flag: --bogus");
+    assert_eq!(
+        err(&["--bogus", "status", "nonsense"]),
+        "unknown command \"nonsense\" for \"aba\""
+    );
+}
+
+/// The help command runs cobra's Find on its words: only a first word that
+/// isn't a command is an unknown topic.
+#[test]
+fn help_topics_go_through_find() {
+    assert_eq!(
+        printed(&["help", "bait", "nonsense"]),
+        printed(&["bait", "--help"])
+    );
+    assert_eq!(
+        printed(&["help", "status", "extra"]),
+        printed(&["status", "--help"])
+    );
+    assert_eq!(
+        printed(&["help", "miners", "test"]),
+        printed(&["miners", "test", "--help"])
+    );
+    match parse(&["help", "nonsense", "bait"]) {
+        Ok(Invocation::PrintErr(s)) => {
+            assert!(
+                s.starts_with("Unknown help topic [`nonsense` `bait`]\nUsage:\n"),
+                "{s}"
+            )
+        }
+        _ => panic!("not an unknown topic"),
+    }
+    // %#q quotes what can't be back-quoted.
+    match parse(&["help", "a`b"]) {
+        Ok(Invocation::PrintErr(s)) => {
+            assert!(s.starts_with("Unknown help topic [\"a`b\"]\n"), "{s}")
+        }
+        _ => panic!("not an unknown topic"),
+    }
+}
+
+/// pflag names the rest of the cluster from the unknown letter on.
+#[test]
+fn short_flag_clusters_are_pflags() {
+    assert_eq!(
+        err(&["status", "-xyz"]),
+        "unknown shorthand flag: 'x' in -xyz"
+    );
+    assert_eq!(
+        err(&["install", "-yxz"]),
+        "unknown shorthand flag: 'x' in -xz"
+    );
+    assert_eq!(
+        err(&["install", "-yy=x"]),
+        "invalid argument \"x\" for \"-y, --yes\" flag: strconv.ParseBool: parsing \"x\": invalid syntax"
+    );
+    assert_eq!(
+        err(&["export-ioc", "a", "-o"]),
+        "flag needs an argument: 'o' in -o"
+    );
+    assert_eq!(err(&["status", "---x"]), "bad flag syntax: ---x");
+    // `-ofile` and `-o=file` are the value.
+    for w in ["-ofile", "-o=file"] {
+        let m = runs(&["export-ioc", "a", w]);
+        assert_eq!(
+            cobra::string(m.subcommand_matches("export-ioc").unwrap(), "output"),
+            "file"
+        );
+    }
+    // Non-ASCII: pflag takes the first byte as the letter.
+    assert_eq!(err(&["status", "-é"]), "unknown shorthand flag: 'Ã' in -é");
+}
+
+#[test]
+fn messages_quote_like_go() {
+    assert_eq!(cobra::go_quote("plain"), "\"plain\"");
+    assert_eq!(cobra::go_quote("a\"b\\c"), "\"a\\\"b\\\\c\"");
+    assert_eq!(
+        cobra::go_quote("\x07\x08\x0c\n\r\t\x0b"),
+        "\"\\a\\b\\f\\n\\r\\t\\v\""
+    );
+    assert_eq!(cobra::go_quote("\x1b[1m\x7f"), "\"\\x1b[1m\\x7f\"");
+    assert_eq!(cobra::go_quote("ñ €😀"), "\"ñ €😀\"");
+    assert_eq!(
+        cobra::go_quote("\u{a0}\u{ad}\u{200b}"),
+        "\"\\u00a0\\u00ad\\u200b\""
+    );
+    assert_eq!(cobra::go_quote("\u{e0001}"), "\"\\U000e0001\"");
+    assert_eq!(cobra::go_quote_rune('\''), "'\\''");
+    assert_eq!(cobra::go_quote_rune('"'), "'\"'");
+    // In the messages themselves.
+    assert_eq!(
+        err(&["bait", "rename", "a\tb"]),
+        "unknown command \"a\\tb\" for \"aba bait rename\""
+    );
+    assert_eq!(
+        err(&["zz\u{1b}"]),
+        "unknown command \"zz\\x1b\" for \"aba\""
+    );
+    assert_eq!(
+        err(&["install", "--learning", "\u{1b}"]),
+        "invalid argument \"\\x1b\" for \"--learning\" flag: strconv.ParseInt: parsing \"\\x1b\": invalid syntax"
+    );
+}
+
+/// The tools and views files: cobra's Use and Args from the Go source, and
+/// the same flags.
+#[test]
+fn foreign_commands_match_go() {
+    let Some(dir) = go_dir() else {
+        eprintln!("no Go source beside the port: skipped");
+        return;
+    };
+    let use_re = regex::Regex::new(r#"Use:\s*"([^"]+)""#).unwrap();
+    let files = [
+        "autopsy.go",
+        "report.go",
+        "miners.go",
+        "clipguard_windows.go",
+        "minertest_windows.go",
+        "windowcheck_windows.go",
+    ];
+    let uses: Vec<String> = files
+        .iter()
+        .flat_map(|f| {
+            let src = std::fs::read_to_string(dir.join(f)).unwrap();
+            use_re
+                .captures_iter(&src)
+                .map(|c| c[1].to_string())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    for (path, u, _) in super::FOREIGN {
+        assert!(
+            uses.iter().any(|x| x == u),
+            "{path}: Use {u:?} isn't in the Go source"
+        );
+        let mut words: Vec<&str> = path.split(' ').collect();
+        let parent = words[..words.len() - 1].join(" ");
+        let line = if parent.is_empty() {
+            format!("\n  aba {u} [flags]\n")
+        } else {
+            format!("\n  aba {parent} {u} [flags]\n")
+        };
+        words.push("--help");
+        let h = printed(&words);
+        assert!(h.contains(&line), "{path}: no {line:?} in\n{h}");
+    }
+    assert_eq!(uses.len(), super::FOREIGN.len());
+    let flag_re = regex::Regex::new(
+        r#"\.(Bool|String)VarP?\(&\w+,\s*"([\w-]+)",\s*(?:"(\w)",\s*)?([^,]+),\s*"([^"]*)"\)"#,
+    )
+    .unwrap();
+    let table = cobra::table(&new_root());
+    let all: Vec<&cobra::FlagInfo> = table.values().flatten().collect();
+    for f in files {
+        let src = std::fs::read_to_string(dir.join(f)).unwrap();
+        for c in flag_re.captures_iter(&src) {
+            let short = c.get(3).map(|m| m.as_str().chars().next().unwrap());
+            let def = c[4].trim().trim_matches('"').to_string();
+            assert!(
+                all.iter()
+                    .any(|(l, s, h, d)| l == &c[2] && *s == short && h == &c[5] && *d == def),
+                "{f}: flag --{}",
+                &c[2]
+            );
+        }
+    }
+}
+
+/// Where pflag and clap could read the same line differently.
+#[test]
+fn clap_reads_what_pflag_checked() {
+    let m = runs(&["install", "--baits", "a", "--baits", "b,c"]);
+    assert_eq!(
+        cobra::strings(m.subcommand_matches("install").unwrap(), "baits"),
+        ["a", "b", "c"]
+    );
+    let m = runs(&["alerts", "a", "--elevated-pause", "b"]);
+    assert_eq!(
+        cobra::args(m.subcommand_matches("alerts").unwrap()),
+        ["a", "b"]
+    );
+    let m = runs(&["window-check", "1", "--elevated-pause", "2"]);
+    let w = m.subcommand_matches("window-check").unwrap();
+    let pids: Vec<&String> = w.get_many::<String>("pid").unwrap().collect();
+    assert_eq!(pids, ["1", "2"]);
+    // No clap-only bool left anywhere in the tree.
+    fn walk(c: &clap::Command) {
+        for a in c.get_arguments().filter(|a| !a.is_positional()) {
+            assert!(
+                !matches!(
+                    a.get_action(),
+                    clap::ArgAction::SetTrue | clap::ArgAction::SetFalse
+                ),
+                "{} --{}",
+                c.get_name(),
+                a.get_id()
+            );
+        }
+        c.get_subcommands().for_each(walk);
+    }
+    walk(&new_root());
+}

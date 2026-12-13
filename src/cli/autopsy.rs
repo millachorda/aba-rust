@@ -80,7 +80,7 @@ fn autopsy_cmd(m: &ArgMatches) -> anyhow::Result<()> {
     require_admin()?;
     let id = arg(m, "alert-id");
     let mut a = alerts::load(id)?;
-    if m.get_flag("now") {
+    if super::cobra::boolean(m, "now") {
         let cfg = config::load_config().ok();
         let st = config::load_state().ok();
         let cs = autopsy::case_from(&a, cfg.as_ref(), st.as_ref())?;
