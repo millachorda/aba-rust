@@ -1,0 +1,374 @@
+//! Port-only (no Go package): what aba-app.exe, ABA's window and tray icon
+//! (src/bin/aba-app), decides, kept apart from the drawing so it can be
+//! tested: the one-word status, which alerts are new since the last look, the
+//! `--demo` data, and where `aba.exe` is.
+//!
+//! Upstream ships its own closed aba-app.exe; this one is written from scratch
+//! and only reads what any user may read (see `ui::load_status`).
+
+use std::collections::HashSet;
+
+use chrono::{DateTime, Duration, Local};
+
+use crate::alerts::{ActionResult, Alert, BaitHit, Process};
+use crate::config::{
+    ACTION_BLOCK_PROGRAM, ACTION_FREEZE, BaitState, Config, FrozenProcess, HealthItem, State,
+    TIER_CRITICAL, TIER_INFO, TIER_WARN, UpdateStatus,
+};
+use crate::ui::StatusData;
+use crate::{config, gofs, paths, svcctl};
+
+mod shield;
+pub use shield::{SHIELD_GREEN, shield_rgba};
+
+/// Badge is the one-word answer at the top of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Badge {
+    Protected,
+    Attention,
+    NotRunning,
+    NotInstalled,
+}
+
+impl Badge {
+    pub fn label(self) -> &'static str {
+        match self {
+            Badge::Protected => "Protected",
+            Badge::Attention => "Needs attention",
+            Badge::NotRunning => "Not running",
+            Badge::NotInstalled => "Not installed",
+        }
+    }
+
+    /// Green, amber, red, grey.
+    pub fn rgb(self) -> [u8; 3] {
+        match self {
+            Badge::Protected => SHIELD_GREEN,
+            Badge::Attention => [222, 150, 30],
+            Badge::NotRunning => [210, 60, 60],
+            Badge::NotInstalled => [130, 130, 130],
+        }
+    }
+}
+
+/// bait_counts is (healthy, total) of the baits not retired, as the terminal
+/// dashboard counts them.
+pub fn bait_counts(st: Option<&State>) -> (usize, usize) {
+    let Some(st) = st else { return (0, 0) };
+    let live = st.baits.values().filter(|b| b.status != "retired");
+    let total = live.clone().count();
+    (live.filter(|b| b.status == "ok").count(), total)
+}
+
+/// incident: ABA is holding something right now (the network cut, a frozen
+/// process, a program blocked).
+pub fn incident(st: Option<&State>) -> bool {
+    st.is_some_and(|st| st.isolation.is_some() || !st.frozen.is_empty() || !st.blocked.is_empty())
+}
+
+/// badge picks the status and the line under it, in the order the terminal
+/// dashboard (`ui::render_status`) judges: a response under way, then the
+/// service, then a quiet heartbeat, then the baits.
+pub fn badge(d: &StatusData, now: DateTime<Local>) -> (Badge, String) {
+    let svc = d.service;
+    let not_installed = svc == svcctl::State::NotInstalled
+        || d.err
+            .as_ref()
+            .is_some_and(|e| e.downcast_ref::<config::ErrNotInstalled>().is_some());
+    if let Some(e) = &d.err {
+        if svc == svcctl::State::Running {
+            return (Badge::Attention, format!("{e:#}"));
+        }
+        if not_installed {
+            return (
+                Badge::NotInstalled,
+                "ABA isn't set up on this PC yet.".into(),
+            );
+        }
+        return (Badge::NotRunning, format!("{e:#}"));
+    }
+    let st = d.state.as_ref();
+    if incident(st) {
+        return (
+            Badge::Attention,
+            "Responding to a threat: see what it holds below.".into(),
+        );
+    }
+    if svc != svcctl::State::Running {
+        if svc == svcctl::State::NotInstalled {
+            return (Badge::NotInstalled, "The ABA service isn't installed.".into());
+        }
+        return (
+            Badge::NotRunning,
+            format!("The ABA service is {}.", svc.as_str()),
+        );
+    }
+    if let Some(hb) = st.and_then(|s| s.heartbeat)
+        && now - hb > Duration::minutes(3)
+    {
+        return (
+            Badge::Attention,
+            format!("The service is running, but quiet since {}.", ago(hb, now)),
+        );
+    }
+    let (healthy, total) = bait_counts(st);
+    if total == 0 || healthy < total {
+        return (
+            Badge::Attention,
+            format!("{healthy} of {total} baits healthy: some are missing or changed."),
+        );
+    }
+    (Badge::Protected, format!("{total} baits armed."))
+}
+
+/// ago says how long ago t was, to the second while it's recent ("3 s ago").
+pub fn ago(t: DateTime<Local>, now: DateTime<Local>) -> String {
+    let s = (now - t).num_seconds().max(0);
+    match s {
+        0..60 => format!("{s} s ago"),
+        60..3600 => format!("{} min ago", s / 60),
+        3600..172_800 => format!("{} h ago", s / 3600),
+        _ => format!("{} days ago", s / 86_400),
+    }
+}
+
+/// Seen remembers what the last refresh showed, to tell which alerts are new.
+#[derive(Debug, Default)]
+pub struct Seen {
+    primed: bool,
+    limited: bool,
+    ids: HashSet<String>,
+    count: usize,
+}
+
+/// A notification: title and body.
+pub type Note = (String, String);
+
+impl Seen {
+    /// update takes a fresh status and returns the notification for alerts that
+    /// weren't there last time (None on the first look, which only sets what
+    /// counts as seen). Limited (no administrator rights) only has counts.
+    pub fn update(&mut self, d: &StatusData) -> Option<Note> {
+        if d.err.is_some() {
+            return None; // nothing read: keep the last picture
+        }
+        let first = !self.primed || self.limited != d.limited;
+        let note = if first {
+            None
+        } else if d.limited {
+            let n = d.alert_count.saturating_sub(self.count);
+            (n > 0).then(|| {
+                (
+                    "ABA: new alert".to_string(),
+                    format!(
+                        "{} touched a bait. Open A Better Antivirus to see what.",
+                        if n == 1 {
+                            "Something".to_string()
+                        } else {
+                            format!("{n} programs")
+                        }
+                    ),
+                )
+            })
+        } else {
+            let new: Vec<&Alert> = d
+                .alerts
+                .iter()
+                .filter(|a| !self.ids.contains(&a.id))
+                .collect();
+            match new.as_slice() {
+                [] => None,
+                [a] => Some((format!("ABA: {}", a.title), one_line(a))),
+                [a, ..] => Some((
+                    format!("ABA: {} new alerts", new.len()),
+                    format!("Newest: {}", one_line(a)),
+                )),
+            }
+        };
+        self.primed = true;
+        self.limited = d.limited;
+        self.ids = d.alerts.iter().map(|a| a.id.clone()).collect();
+        self.count = d.alert_count;
+        note
+    }
+}
+
+/// one_line: "<program> read <bait>".
+pub fn one_line(a: &Alert) -> String {
+    match a.baits.first() {
+        Some(b) => format!("{} touched {}", a.exe_name(), b.name),
+        None => a.summary.clone(),
+    }
+}
+
+/// find_aba is the `aba.exe` the app runs for anything that needs it: the one
+/// next to the app, else the installed one, else None.
+pub fn find_aba(app_dir: &str, installed: &str) -> Option<String> {
+    let next = gofs::j(&[app_dir, paths::CLI_EXE]);
+    [next, installed.to_string()]
+        .into_iter()
+        .find(|p| !p.is_empty() && std::fs::metadata(p).is_ok_and(|m| m.is_file()))
+}
+
+/// demo is what `aba-app --demo` shows: a protected PC with three alerts (or,
+/// limited, the counts a non-administrator sees). Made up; nothing is read.
+pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
+    let ago_s = |s: i64| Some(now - Duration::seconds(s));
+    let mut st = State {
+        heartbeat: ago_s(3),
+        service_version: "v0.1.0".into(),
+        update: Some(UpdateStatus {
+            last_check: ago_s(3600),
+            latest: "v0.1.0".into(),
+            ..Default::default()
+        }),
+        health: vec![
+            item("Event log", true, "file auditing on, events arriving"),
+            item("Instant freeze", true, "watching 9 baits"),
+            item("Network guard", true, "ready"),
+        ],
+        ..Default::default()
+    };
+    let names = [
+        "Chrome Login Data",
+        "Firefox logins.json",
+        "Edge Cookies",
+        "MetaMask vault",
+        "Exodus wallet",
+        "Discord token store",
+        "Telegram session",
+        "FileZilla sites",
+        "passwords.txt",
+    ];
+    for (i, n) in names.iter().enumerate() {
+        st.baits.insert(
+            format!("bait-{i}"),
+            BaitState {
+                name: (*n).into(),
+                status: "ok".into(),
+                ..Default::default()
+            },
+        );
+    }
+    let mut d = StatusData {
+        at: Some(now),
+        service: svcctl::State::Running,
+        cfg: Some(Config {
+            auto_update: true,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    if limited {
+        d.limited = true;
+        d.alert_count = 3;
+        d.open_count = 1;
+        d.state = Some(st);
+        return d;
+    }
+    let alert = |id: &str, mins: i64, tier: &config::Tier, title: &str, exe: &str, bait: &str| {
+        let t = now - Duration::minutes(mins);
+        Alert {
+            id: format!("20261213-{id}"),
+            time: Some(t),
+            kind: crate::alerts::KIND_READ.into(),
+            tier: tier.clone(),
+            title: title.into(),
+            summary: format!("{exe} opened {bait}, a bait no program of yours uses."),
+            status: "open".into(),
+            baits: vec![BaitHit {
+                name: bait.into(),
+                path: format!(r"C:\Users\demo\AppData\Local\Demo\{bait}"),
+                access: "read".into(),
+                time: Some(t),
+                ..Default::default()
+            }],
+            process: Some(Process {
+                pid: 4242 + mins as u32,
+                image: format!(r"C:\Users\demo\Downloads\{exe}"),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    };
+    let mut a = alert(
+        "a1b2c3",
+        4,
+        &TIER_CRITICAL,
+        "Unsigned program read your saved passwords",
+        "free-game-setup.exe",
+        "Chrome Login Data",
+    );
+    a.actions = vec![
+        ActionResult {
+            action: ACTION_FREEZE,
+            ok: true,
+            ..Default::default()
+        },
+        ActionResult {
+            action: ACTION_BLOCK_PROGRAM,
+            ok: true,
+            ..Default::default()
+        },
+    ];
+    a.latency_ms = 38;
+    st.frozen = vec![FrozenProcess {
+        pid: 4246,
+        image: r"C:\Users\demo\Downloads\free-game-setup.exe".into(),
+        alert_id: a.id.clone(),
+        since: a.time,
+        ..Default::default()
+    }];
+    let mut b = alert(
+        "d4e5f6",
+        180,
+        &TIER_WARN,
+        "A script host opened a wallet bait",
+        "wscript.exe",
+        "Exodus wallet",
+    );
+    b.status = "resolved".into();
+    b.note = "trusted".into();
+    let mut c = alert(
+        "0a9b8c",
+        60 * 26,
+        &TIER_INFO,
+        "Windows Search indexed a bait",
+        "SearchProtocolHost.exe",
+        "passwords.txt",
+    );
+    c.status = crate::alerts::STATUS_NOTED.into();
+    d.alerts = vec![a, b, c];
+    d.state = Some(st);
+    d
+}
+
+fn item(name: &str, ok: bool, detail: &str) -> HealthItem {
+    HealthItem {
+        name: name.into(),
+        ok,
+        detail: detail.into(),
+    }
+}
+
+/// Tier colours for the alert list (critical red, suspicious amber, info blue).
+pub fn tier_rgb(t: &config::Tier) -> [u8; 3] {
+    match t.as_str() {
+        "critical" => [210, 60, 60],
+        "warn" => [222, 150, 30],
+        _ => [80, 140, 210],
+    }
+}
+
+/// tier_word: what the list calls a tier.
+pub fn tier_word(t: &config::Tier) -> &'static str {
+    match t.as_str() {
+        "critical" => "Critical",
+        "warn" => "Suspicious",
+        "info" => "Info",
+        _ => "Unknown",
+    }
+}
+
+#[cfg(test)]
+mod tests;
