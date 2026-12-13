@@ -1054,22 +1054,9 @@ impl App {
                         .size()
                         .x;
                     let room = (ui.available_size_before_wrap().x - tail_w).max(40.0);
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    ui.allocate_ui_with_layout(
-                        vec2(room, 0.0),
-                        Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            let exe = fit(ui, &a.exe_name(), &font);
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(exe).font(font.clone()).color(p.dim),
-                                )
-                                .selectable(false),
-                            );
-                        },
-                    );
+                    let meta = format!("{}{tail}", fit_w(ui, &a.exe_name(), &font, room));
                     ui.add(
-                        egui::Label::new(RichText::new(tail).font(font.clone()).color(p.dim))
+                        egui::Label::new(RichText::new(meta).font(font).color(p.dim))
                             .selectable(false),
                     );
                 });
@@ -1459,9 +1446,8 @@ fn hang(ui: &mut Ui, mark: RichText, text: RichText) {
     });
 }
 
-/// fit: text cut to the width left, with one "…" (never ".…" or "...").
-fn fit(ui: &Ui, text: &str, font: &FontId) -> String {
-    let max = ui.available_size_before_wrap().x;
+/// fit_w: text cut to `max` wide, with one "…" (never ".…" or "...").
+fn fit_w(ui: &Ui, text: &str, font: &FontId, max: f32) -> String {
     let width = |t: &str| {
         ui.painter()
             .layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE)
@@ -1691,21 +1677,18 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
     let named = live.iter().all(|b| !b.name.is_empty());
     if short {
         let (healthy, total) = app::bait_counts(Some(st));
+        let line = if healthy == total {
+            "All in place".to_string()
+        } else {
+            format!("{healthy} of {total} in place")
+        };
         ui.horizontal(|ui| {
             ui.label(icon(I_BAIT, 15.0, p.dim));
             card_title(ui, "Decoys");
             chip(ui, &total.to_string(), p.dim);
+            ui.add_space(6.0);
+            ui.label(RichText::new(line).color(p.dim));
         });
-        let line = if healthy == total {
-            "All in place.".to_string()
-        } else {
-            format!("{healthy} of {total} in place.")
-        };
-        ui.label(
-            RichText::new(line)
-                .font(FontId::proportional(DECOY_TEXT))
-                .color(p.dim),
-        );
         return;
     }
     // Decoys a waiting alert opened stand out.

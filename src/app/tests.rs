@@ -175,7 +175,7 @@ fn demo_data_is_complete_and_made_up() {
     assert_eq!(b, Badge::Review { critical: true });
     assert_eq!(
         why,
-        "We froze a program and cut its internet. Only an administrator can see which program."
+        "We froze a program and cut its internet. Only an administrator can see which one."
     );
 }
 
