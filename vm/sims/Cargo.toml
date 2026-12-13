@@ -1,0 +1,17 @@
+# Harmless simulators for the VM test kit (vm/README.md). Not part of the
+# main crate: own package, own (empty) workspace, own target folder.
+[package]
+name = "aba-vm-sims"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+# No dependencies on purpose: std only, nothing to audit.
+[dependencies]
+
+[profile.release]
+opt-level = 2
+debug = false
+
+[workspace]
