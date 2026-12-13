@@ -342,24 +342,34 @@ fn chip(ui: &mut Ui, text: &str, c: Color32) -> Response {
         .response
 }
 
-/// state_chip: an alert's status, neutral and outlined (colour is kept for
-/// severity), with an icon so it doesn't rely on colour at all.
+/// state_chip: an alert's status with an icon, so it doesn't rely on colour
+/// at all. Neutral and outlined, except a waiting one: in its severity's
+/// colour, so the row that needs you stands out.
 fn state_chip(ui: &mut Ui, a: &Alert) {
     let p = Pal::of(ui);
+    let open = a.status == "open";
     let ico = match a.status.as_str() {
         "open" => I_CLOCK,
         alerts::STATUS_NOTED => I_INFO,
         _ => I_CHECK,
     };
+    let dark = ui.visuals().dark_mode;
+    let tc = p.tier(&a.tier);
+    let (fg, mark, fill, stroke) = if open {
+        (tc, tc, tc.gamma_multiply(TINT[usize::from(dark)]), tc)
+    } else {
+        (p.text, p.dim, Color32::TRANSPARENT, p.border)
+    };
     let mut job = egui::text::LayoutJob::default();
-    let mut f = egui::TextFormat::simple(icon_font(10.5), p.dim);
+    let mut f = egui::TextFormat::simple(icon_font(10.5), mark);
     f.valign = egui::Align::Center;
     job.append(ico, 0.0, f);
-    let mut f = egui::TextFormat::simple(semibold(11.5), p.text);
+    let mut f = egui::TextFormat::simple(semibold(11.5), fg);
     f.valign = egui::Align::Center;
     job.append(app::outcome(a), 5.0, f);
     Frame::new()
-        .stroke(Stroke::new(1.0, p.border))
+        .fill(fill)
+        .stroke(Stroke::new(1.0, stroke))
         .corner_radius(CornerRadius::same(9))
         .inner_margin(Margin::symmetric(7, 1))
         .show(ui, |ui| {
@@ -780,7 +790,7 @@ impl App {
                         review |= button(
                             ui,
                             I_DOC,
-                            "See details",
+                            "Review this alert",
                             false,
                             "What happened, and every answer you can give",
                         )
@@ -1000,10 +1010,23 @@ impl App {
                         },
                     );
                     ui.with_layout(Layout::right_to_left(egui::Align::Min), |ui| {
-                        ui.add(
-                            egui::Label::new(RichText::new(&time).size(12.5).color(p.dim))
-                                .selectable(false),
-                        );
+                        // On the title's baseline: down by the difference in
+                        // the two fonts' ascents.
+                        let ascent = |f: FontId| {
+                            ui.painter()
+                                .layout_no_wrap("A".into(), f, Color32::WHITE)
+                                .rows
+                                .first()
+                                .map_or(0.0, |r| r.row.glyphs.first().map_or(0.0, |g| g.pos.y))
+                        };
+                        let dy = ascent(semibold(15.0)) - ascent(FontId::proportional(12.5));
+                        ui.with_layout(Layout::top_down(egui::Align::Max), |ui| {
+                            ui.add_space(dy.max(0.0));
+                            ui.add(
+                                egui::Label::new(RichText::new(&time).size(12.5).color(p.dim))
+                                    .selectable(false),
+                            );
+                        });
                     });
                 });
                 ui.horizontal(|ui| {
@@ -1017,17 +1040,36 @@ impl App {
                         }
                     });
                     ui.add_space(4.0);
-                    // Tight: drop the decoy, then shorten the program; never
-                    // a word cut in half (the row's tooltip has it all).
+                    // Tight: the program's name is shortened, the decoy kept
+                    // whole (the row's tooltip has it all).
                     let font = FontId::proportional(13.5);
-                    let full = format!("{}  ·  {what}", a.exe_name());
-                    let meta = if what.is_empty() || fits(ui, &full, &font) {
-                        full
+                    let tail = if what.is_empty() {
+                        String::new()
                     } else {
-                        fit(ui, &a.exe_name(), &font)
+                        format!("  ·  {what}")
                     };
+                    let tail_w = ui
+                        .painter()
+                        .layout_no_wrap(tail.clone(), font.clone(), Color32::WHITE)
+                        .size()
+                        .x;
+                    let room = (ui.available_size_before_wrap().x - tail_w).max(40.0);
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.allocate_ui_with_layout(
+                        vec2(room, 0.0),
+                        Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            let exe = fit(ui, &a.exe_name(), &font);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(exe).font(font.clone()).color(p.dim),
+                                )
+                                .selectable(false),
+                            );
+                        },
+                    );
                     ui.add(
-                        egui::Label::new(RichText::new(meta).size(13.5).color(p.dim))
+                        egui::Label::new(RichText::new(tail).font(font.clone()).color(p.dim))
                             .selectable(false),
                     );
                 });
@@ -1121,6 +1163,7 @@ impl App {
                         if ok { text } else { text.color(c) },
                     );
                 }
+                did(ui, a, p);
                 let choices = app::choices(a);
                 // Every answer as wide as the panel: none looks lesser by size.
                 let w = ui.available_width();
@@ -1277,6 +1320,35 @@ impl App {
     }
 }
 
+/// did: what ABA did about it, near the top (never under the fade).
+fn did(ui: &mut Ui, a: &Alert, p: Pal) {
+    if !a.actions.is_empty() {
+        section(ui, "What A Better Antivirus did");
+        // Done on one line ("Froze it  Killed it"); failures each on their own.
+        ui.horizontal_wrapped(|ui| {
+            for r in a.actions.iter().filter(|r| r.ok) {
+                ui.label(icon(I_CHECK, 13.0, p.good));
+                ui.label(r.action.done(&r.detail));
+                ui.add_space(10.0);
+            }
+        });
+        for r in a.actions.iter().filter(|r| !r.ok) {
+            hang(
+                ui,
+                icon(I_CROSS, 13.0, p.bad),
+                RichText::new(format!("Couldn't {}: {}", r.action.verb(), r.detail)),
+            );
+        }
+        if a.latency_ms > 0 {
+            ui.label(
+                RichText::new(format!("{} ms after it opened the decoy", a.latency_ms))
+                    .small()
+                    .color(p.dim),
+            );
+        }
+    }
+}
+
 fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
     if a.test {
         note(ui, I_INFO, p.info, "This was a test run by `aba test`.");
@@ -1313,31 +1385,6 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
                 .color(p.dim),
             );
             path_label(ui, &h.path, true);
-        }
-    }
-    if !a.actions.is_empty() {
-        section(ui, "What A Better Antivirus did");
-        // Done on one line ("Froze it  Killed it"); failures each on their own.
-        ui.horizontal_wrapped(|ui| {
-            for r in a.actions.iter().filter(|r| r.ok) {
-                ui.label(icon(I_CHECK, 13.0, p.good));
-                ui.label(r.action.done(&r.detail));
-                ui.add_space(10.0);
-            }
-        });
-        for r in a.actions.iter().filter(|r| !r.ok) {
-            hang(
-                ui,
-                icon(I_CROSS, 13.0, p.bad),
-                RichText::new(format!("Couldn't {}: {}", r.action.verb(), r.detail)),
-            );
-        }
-        if a.latency_ms > 0 {
-            ui.label(
-                RichText::new(format!("{} ms after it opened the decoy", a.latency_ms))
-                    .small()
-                    .color(p.dim),
-            );
         }
     }
     if !a.verdict.reasons.is_empty() {
@@ -1410,16 +1457,6 @@ fn hang(ui: &mut Ui, mark: RichText, text: RichText) {
         ui.add_sized([16.0, h], egui::Label::new(mark));
         ui.add(egui::Label::new(text).wrap());
     });
-}
-
-/// fits: whether text fits in the width left on this line.
-fn fits(ui: &Ui, text: &str, font: &FontId) -> bool {
-    let w = ui
-        .painter()
-        .layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE)
-        .size()
-        .x;
-    w <= ui.available_size_before_wrap().x
 }
 
 /// fit: text cut to the width left, with one "…" (never ".…" or "...").
@@ -1548,7 +1585,11 @@ fn figures(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
         (
             if baits_ok { I_CHECK } else { I_WARN },
             if baits_ok { p.good } else { p.warn },
-            format!("{healthy}/{total} decoys"),
+            if healthy == total {
+                format!("{total} decoys in place")
+            } else {
+                format!("{healthy} of {total} decoys in place")
+            },
             "Fake secrets placed where stealers look. Nothing you use needs them.",
         ),
         (
@@ -1571,18 +1612,23 @@ fn figures(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
                 I_CLOCK,
                 p.dim,
                 st.and_then(|s| s.heartbeat)
-                    .map_or("Never checked".into(), |t| {
-                        format!("checked {}", app::ago(t, now).to_lowercase())
+                    .map_or("No report yet".into(), |t| {
+                        format!("Last report: {}", app::ago(t, now).to_lowercase())
                     }),
                 "When ABA's service last reported in.",
             ),
         },
     ];
     let opens = waiting && !d.limited;
+    // One alert waiting: the hero already says it's on hold.
+    let shown = app::waiting(d).0 != 1;
     let mut open = false;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         for (i, (ico, c, text, tip)) in items.iter().enumerate() {
+            if i == 1 && !shown {
+                continue;
+            }
             let r = Frame::new()
                 .fill(p.surface)
                 .stroke(Stroke::new(1.0, p.border))
@@ -1647,23 +1693,27 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
         let (healthy, total) = app::bait_counts(Some(st));
         ui.horizontal(|ui| {
             ui.label(icon(I_BAIT, 15.0, p.dim));
-            card_title(
-                ui,
-                &if healthy == total {
-                    format!("{total} decoys in place")
-                } else {
-                    format!("{healthy} of {total} decoys in place")
-                },
-            );
+            card_title(ui, "Decoys");
+            chip(ui, &total.to_string(), p.dim);
         });
+        let line = if healthy == total {
+            "All in place.".to_string()
+        } else {
+            format!("{healthy} of {total} in place.")
+        };
+        ui.label(
+            RichText::new(line)
+                .font(FontId::proportional(DECOY_TEXT))
+                .color(p.dim),
+        );
         return;
     }
     // Decoys a waiting alert opened stand out.
-    let hit: Vec<&str> = d
+    let hit: Vec<(&str, Color32)> = d
         .alerts
         .iter()
         .filter(|a| a.status == "open")
-        .flat_map(|a| a.baits.iter().map(|h| h.name.as_str()))
+        .flat_map(|a| a.baits.iter().map(|h| (h.name.as_str(), p.tier(&a.tier))))
         .collect();
     {
         let hidden = |ui: &mut Ui| {
@@ -1674,14 +1724,7 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
             ui.label(icon(I_BAIT, 15.0, p.dim));
             card_title(ui, "Decoys");
             chip(ui, &live.len().to_string(), p.dim);
-            if !named && !compact() {
-                hidden(ui);
-            }
         });
-        // A narrow card: the chip gets its own line rather than break.
-        if !named && compact() {
-            ui.horizontal(hidden);
-        }
         ui.add(
             egui::Label::new(
                 RichText::new(
@@ -1693,6 +1736,8 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
             .wrap(),
         );
         if !named {
+            ui.add_space(2.0);
+            ui.horizontal(hidden);
             return;
         }
         ui.add_space(2.0);
@@ -1710,11 +1755,15 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
             let mut row = 1;
             for (i, b) in live.iter().enumerate() {
                 let ok = b.status == "ok";
-                let opened = hit.contains(&b.name.as_str());
+                let opened = hit.iter().find(|h| h.0 == b.name).map(|h| h.1);
                 let mut job = egui::text::LayoutJob::default();
                 let mut f = egui::TextFormat::simple(
                     icon_font(10.5),
-                    if ok && !opened { p.dim } else { p.warn },
+                    match (ok, opened) {
+                        (_, Some(c)) => c,
+                        (true, None) => p.dim,
+                        (false, None) => p.warn,
+                    },
                 );
                 f.valign = egui::Align::Center;
                 job.append(if ok { I_BAIT } else { I_WARN }, 0.0, f);
@@ -1749,7 +1798,7 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
                     row += 1;
                 }
                 Frame::new()
-                    .stroke(Stroke::new(1.0, if opened { p.warn } else { p.border }))
+                    .stroke(Stroke::new(1.0, opened.unwrap_or(p.border)))
                     .corner_radius(CornerRadius::same(6))
                     .inner_margin(Margin::symmetric(8, 3))
                     .show(ui, |ui| {
@@ -1757,9 +1806,9 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
                     })
                     .response
                     .on_hover_text(match (ok, opened) {
-                        (_, true) => "Opened by the program waiting for your decision",
-                        (true, false) => "In place",
-                        (false, false) => "Missing or changed",
+                        (_, Some(_)) => "Opened by the program waiting for your decision",
+                        (true, None) => "In place",
+                        (false, None) => "Missing or changed",
                     });
             }
         });
@@ -1809,12 +1858,12 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
         let bad = rows.iter().filter(|r| !r.0).count();
         let n = rows.len();
         let (ico, c, head) = if bad == 0 {
-            (I_CHECK, p.good, format!("Protection working ({n} of {n})"))
+            (I_CHECK, p.good, format!("All {n} protections working"))
         } else {
             (
                 I_WARN,
                 p.warn,
-                format!("Protection needs attention ({} of {n} working)", n - bad),
+                format!("{} of {n} protections working", n - bad),
             )
         };
         // The whole line opens the list; it starts open when something's wrong.
@@ -1995,6 +2044,31 @@ mod tests {
             for under in [DARK.surface, DARK.selected, DARK.hover] {
                 let r = ratio(c, over(under, c, TINT[1]));
                 assert!(r >= 4.5, "dark {} chip is {r:.2}:1", t.as_str());
+            }
+        }
+    }
+
+    #[test]
+    fn dark_grey_pills_read() {
+        // "Names hidden (needs administrator)" and the count badges, in dark.
+        for under in [DARK.surface, DARK.selected, DARK.hover] {
+            let r = ratio(DARK.dim, over(under, DARK.dim, TINT[1]));
+            assert!(r >= 4.5, "dark grey pill is {r:.2}:1");
+        }
+    }
+
+    #[test]
+    fn light_waiting_chips_read() {
+        // A waiting alert's state chip, in its severity's colour, in light.
+        for t in [
+            aba::config::TIER_CRITICAL,
+            aba::config::TIER_WARN,
+            aba::config::TIER_INFO,
+        ] {
+            let c = LIGHT.tier(&t);
+            for under in [LIGHT.surface, LIGHT.selected, LIGHT.hover] {
+                let r = ratio(c, over(under, c, TINT[0]));
+                assert!(r >= 4.5, "light {} chip is {r:.2}:1", t.as_str());
             }
         }
     }

@@ -175,7 +175,7 @@ fn demo_data_is_complete_and_made_up() {
     assert_eq!(b, Badge::Review { critical: true });
     assert_eq!(
         why,
-        "Frozen and offline. Only an administrator can see which program."
+        "We froze a program and cut its internet. Only an administrator can see which program."
     );
 }
 
@@ -221,7 +221,7 @@ fn a_waiting_alert_outranks_everything_it_caused() {
         badge(&d, now),
         (
             Badge::Review { critical: true },
-            "free-game-setup.exe opened Chrome Login Data, a decoy. Frozen and offline."
+            "free-game-setup.exe opened Chrome Login Data, a decoy. We froze it and cut its internet."
                 .to_string()
         )
     );
@@ -296,7 +296,7 @@ fn state_words_and_reassurance() {
     // The hero names the program and only the holds still in place.
     assert_eq!(
         hero_line(&d.alerts[0], d.state.as_ref()),
-        "free-game-setup.exe opened Chrome Login Data, a decoy. Frozen and offline."
+        "free-game-setup.exe opened Chrome Login Data, a decoy. We froze it and cut its internet."
     );
     assert_eq!(
         hero_line(&d.alerts[0], None),

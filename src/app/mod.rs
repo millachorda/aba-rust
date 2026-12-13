@@ -113,15 +113,16 @@ pub fn badge(d: &StatusData, now: DateTime<Local>) -> (Badge, String) {
             Some(a) if n == 1 => hero_line(a, st),
             Some(a) => format!("Newest: {}", hero_line(a, st)),
             None => {
-                let held = held(
+                let held = match (
                     st.is_some_and(|s| !s.frozen.is_empty()),
                     st.is_some_and(|s| !s.blocked.is_empty()),
-                );
-                let mut why = held.trim_start().to_string();
-                if !why.is_empty() {
-                    why.push(' ');
-                }
-                why + "Only an administrator can see which program."
+                ) {
+                    (true, true) => "We froze a program and cut its internet. ",
+                    (true, false) => "We froze a program. ",
+                    (false, true) => "We cut a program's internet. ",
+                    (false, false) => "",
+                };
+                format!("{held}Only an administrator can see which program.")
             }
         };
         return (Badge::Review { critical }, why);
@@ -378,12 +379,12 @@ pub fn hero_line(a: &Alert, st: Option<&State>) -> String {
     format!("{what}{}", held(frozen, offline))
 }
 
-/// held: " Frozen and offline." or the part of it that's true.
+/// held: " We froze it and cut its internet." or the part of it that's true.
 pub fn held(frozen: bool, offline: bool) -> &'static str {
     match (frozen, offline) {
-        (true, true) => " Frozen and offline.",
-        (true, false) => " Frozen.",
-        (false, true) => " Offline.",
+        (true, true) => " We froze it and cut its internet.",
+        (true, false) => " We froze it.",
+        (false, true) => " We cut its internet.",
         (false, false) => "",
     }
 }
@@ -557,7 +558,7 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
         "a1b2c3",
         4,
         &TIER_CRITICAL,
-        "A program opened your fake saved passwords",
+        "A program opened a decoy password file",
         "free-game-setup.exe",
         "Chrome Login Data",
     );
