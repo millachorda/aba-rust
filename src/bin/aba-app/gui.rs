@@ -710,7 +710,6 @@ impl App {
     }
 
     fn hero_buttons(&mut self, ui: &mut Ui, d: &StatusData, b: Badge) {
-        let p = Pal::of(ui);
         match b {
             Badge::Review { .. } => {
                 // Right to left: the primary one first is the rightmost.
@@ -733,8 +732,6 @@ impl App {
                 let Some(a) = newest else { return };
                 // Its panel is open: the answers are there, not twice on screen.
                 if self.selected.as_deref() == Some(a.id.as_str()) {
-                    ui.label(RichText::new("Details open on the right").color(p.dim));
-                    ui.label(icon(I_INFO, 13.0, p.dim));
                     return;
                 }
                 // One alert with a recommended answer: offer it right here.
@@ -750,14 +747,18 @@ impl App {
                             let r = self.shared.run_aba(&args, true);
                             self.act(r, None);
                         }
-                        review |= button(
-                            ui,
-                            I_DOC,
-                            "See details",
-                            false,
-                            "What happened, and every answer you can give",
-                        )
-                        .clicked();
+                        // A short window keeps the hero to one line of text;
+                        // the alert's row (with its chevron) opens it there.
+                        if !compact() {
+                            review |= button(
+                                ui,
+                                I_DOC,
+                                "See details",
+                                false,
+                                "What happened, and every answer you can give",
+                            )
+                            .clicked();
+                        }
                     }
                     _ => {
                         review |= button(
@@ -1535,17 +1536,15 @@ fn decoys(ui: &mut Ui, d: &StatusData) {
             return;
         }
         ui.add_space(2.0);
-        // A short window names two and "+N more", which opens the rest.
+        // A short window names one and "+N more", which opens the rest.
         let key = ui.make_persistent_id("decoys-all");
         let all = !compact() || ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(false);
-        if !all && live.len() > 2 {
+        if !all && live.len() > 1 {
             ui.horizontal_wrapped(|ui| {
                 let font = FontId::proportional(DECOY_TEXT);
-                ui.label(
-                    RichText::new(format!("{}, {}", live[0].name, live[1].name)).font(font.clone()),
-                );
+                ui.label(RichText::new(&live[0].name).font(font.clone()));
                 let r = ui
-                    .link(RichText::new(format!("+{} more", live.len() - 2)).font(font))
+                    .link(RichText::new(format!("+{} more", live.len() - 1)).font(font))
                     .on_hover_text("Show every decoy");
                 focus_ring(ui, &r, 4);
                 if r.clicked() {

@@ -220,7 +220,8 @@ fn a_waiting_alert_outranks_everything_it_caused() {
         badge(&d, now),
         (
             Badge::Review { critical: true },
-            "A program tried to steal your saved passwords".to_string()
+            "free-game-setup.exe tried to read Chrome Login Data. It's frozen and offline."
+                .to_string()
         )
     );
     assert_eq!(review_title(1, false), "1 alert needs your decision");
