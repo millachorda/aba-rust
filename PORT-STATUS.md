@@ -92,8 +92,8 @@ El orden real de port sigue las dependencias del código, no las fases del plan:
 | fanwatch | 0 | 0 | stub | No aplica: solo Linux |
 | service | 2659 | 19 | portado | SCM con `windows` crate (controles 128/129). `SvcOps` con `Weak<Server>` (sin ciclos). Pánicos de hilos `safe` registrados; pánico del bucle principal = salida 1 (recuperación SCM). `Version` vía `set_version`. Sin deadline de 15 min/2 min en actualizaciones (timeout httpx 5 min). Nada ejecutado: VM. RAM en reposo sin medir |
 | ui | 1856 | 532 | portado | crossterm solo (sin ratatui: las pantallas de Go son strings, los tests los comparan). `form.rs` sustituye huh (sin equivalente Go). Detalles de lipgloss/huh de memoria: maquetación exacta sin comparar con Go. `drive` reescrito sin pausas; mitad del test sin admin ignorada (VM) |
-| cli | 3641 | 204 | pendiente | Sesión propia; `clap` derive |
-| cmd/aba | 19 | 0 | pendiente | `src/main.rs` |
+| cli | 3641 | 204 | portado | clap builder solo para partir la línea; `cobra.rs` reproduce a mano ayuda, uso, errores y `--version` de cobra (textos de memoria de cobra v1.10.2: comparar en la VM). Test que coteja nombres y flags con el Go. Sin `aba completion`. Sin plazo de 15 min en `aba update` ni de 30 s en `aba phone test`. 4.ª copia privada de `escape_arg` |
+| cmd/aba | 19 | 0 | portado | `src/main.rs`: versión por `ABA_VERSION` al compilar (`dev` si no) |
 
 ## Fase 8: instalador e integración
 
@@ -122,3 +122,4 @@ Tests Go que dependen de algo exclusivo de Go y se reescriben con la misma inten
 ## Registro de sesiones
 
 - 2026-12-12: Fase 0 completa.
+- 2026-12-13: olas 7-11 portadas (notify, install, update, ui, service, cli, main), tests de integración e instalador. Todo el Go relevante portado; falta todo lo de la VM.
