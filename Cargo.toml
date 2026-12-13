@@ -13,7 +13,7 @@ path = "src/lib.rs"
 name = "aba"
 path = "src/main.rs"
 
-# Port-only: ABA's window and tray icon (upstream ships a closed aba-app.exe; this is our own).
+# ABA's window and tray icon (upstream's aba-app.exe is closed: this is its Go side in Rust).
 [[bin]]
 name = "aba-app"
 path = "src/bin/aba-app/main.rs"
@@ -44,7 +44,7 @@ native-tls = "0.2"
 memchr = "2.8.4"
 # clipbait: secp256k1 and Base58 are hand-written over math/big in Go; this is big.Int.
 num-bigint = "0.4.8"
-windows = { version = "0.101.0", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_Memory", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_WindowsFilteringPlatform", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_Storage_FileSystem", "Win32_System_ApplicationInstallationAndServicing", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_Etw", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_EventLog", "Win32_System_GroupPolicy", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Rpc", "Win32_System_Services", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.101.0", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_Memory", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_NetworkManagement_WindowsFilteringPlatform", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_Storage_FileSystem", "Win32_System_ApplicationInstallationAndServicing", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_Etw", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_EventLog", "Win32_System_GroupPolicy", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Rpc", "Win32_System_Services", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # autopsy: listing staged archives (Go: archive/zip, archive/tar, compress/gzip,
 # hash/crc32). zip is read raw, so it needs no decompressor.
 zip = { version = "2.6.1", default-features = false }
@@ -54,8 +54,9 @@ crc32fast = "1.5.6"
 # ui: raw keys, terminal size and alt screen for the wizard and dashboards (Go:
 # bubbletea/huh). Screens are hand-rendered ANSI strings, like lipgloss.
 crossterm = "0.29"
-# aba-app: the window (glow only: no wgpu, no Linux backends).
-eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
+# aba-app: the window is WebView2 showing upstream's own page (like Wails).
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
 
 [build-dependencies]
 # aba-app.exe's icon (drawn in src/app/shield.rs).

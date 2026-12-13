@@ -290,7 +290,7 @@ pub(crate) fn command_line(exe: &str, args: &[&str]) -> Vec<u16> {
 
 /// Go's `syscall.EscapeArg`: quotes s for the Windows command-line parser
 /// (CommandLineToArgvW rules).
-pub(crate) fn escape_arg(s: &str) -> String {
+pub fn escape_arg(s: &str) -> String {
     if s.is_empty() {
         return "\"\"".into();
     }
