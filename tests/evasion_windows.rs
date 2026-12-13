@@ -220,9 +220,10 @@ fn execute_only_mapping_is_audited() {
         "the helper should have read the bait through an execute-only mapping: {text:?}, {:?}",
         out.status
     );
-    let oa = w.events.recv_timeout(Duration::from_secs(20)).expect(
-        "a bait was read through an execute-only mapping and Windows logged nothing",
-    );
+    let oa = w
+        .events
+        .recv_timeout(Duration::from_secs(20))
+        .expect("a bait was read through an execute-only mapping and Windows logged nothing");
     eprintln!(
         "audited: {} by pid {}, access 0x{:x}",
         oa.object_name, oa.process_id, oa.access_mask

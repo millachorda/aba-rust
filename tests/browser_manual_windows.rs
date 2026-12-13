@@ -84,10 +84,8 @@ fn plant(spec: &Spec, u: &UserInfo) -> Planted {
         }
     }
     let opens = Arc::new(Opens::default());
-    let mut w = instant::Watcher {
-        self_pid: std::process::id(),
-        ..Default::default()
-    };
+    let mut w = instant::Watcher::default();
+    w.self_pid = std::process::id();
     let o = Arc::clone(&opens);
     w.on_open = Some(Box::new(move |p, _, _, pids| o.add("opened", p, pids)));
     let o = Arc::clone(&opens);
@@ -170,7 +168,9 @@ fn listing(dir: &str) -> String {
 #[ignore = "manual"]
 fn browser_leaves_a_fake_profile_alone_at_startup() {
     if std::env::var("ABA_BROWSER_TEST").as_deref() != Ok("1") {
-        eprintln!("set ABA_BROWSER_TEST=1 to run (starts the browsers installed here, without windows)");
+        eprintln!(
+            "set ABA_BROWSER_TEST=1 to run (starts the browsers installed here, without windows)"
+        );
         return;
     }
     let real = install::current_user().unwrap();

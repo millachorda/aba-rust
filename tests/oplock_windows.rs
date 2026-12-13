@@ -132,7 +132,9 @@ fn oplock_freeze_before_read() {
     std::thread::sleep(Duration::from_secs(2));
     let n = std::fs::read(&stolen).map(|b| b.len()).unwrap_or(0);
     assert_eq!(n, 0, "frozen reader still got {n} bytes");
-    eprintln!("RESULT: frozen before reading; 2s after releasing the oplock it still has {n} bytes");
+    eprintln!(
+        "RESULT: frozen before reading; 2s after releasing the oplock it still has {n} bytes"
+    );
     for p in frozen {
         let _ = procinfo::resume(p);
     }
