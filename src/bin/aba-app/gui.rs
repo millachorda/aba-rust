@@ -215,6 +215,8 @@ pub struct App {
     hero_buttons_w: f32,
     /// Last frame's heights of the two card columns, unpadded, to even them.
     col_h: [f32; 2],
+    /// Last frame's page content height and visible height.
+    page_h: [f32; 2],
 }
 
 impl App {
@@ -240,6 +242,7 @@ impl App {
             frames: 0,
             hero_buttons_w: 360.0,
             col_h: [0.0; 2],
+            page_h: [0.0; 2],
         }
     }
 
@@ -583,9 +586,18 @@ impl App {
             .frame(Frame::new().fill(p.bg).inner_margin(m))
             .show(ui, |ui| {
                 COMPACT.with(|c| c.set(short));
-                egui::ScrollArea::vertical()
+                // Limited: little to show, so a short page sits centred
+                // (from last frame's sizes); a fuller one stays at the top.
+                let [content, view] = self.page_h;
+                let lead = if d.limited && content > 0.0 && content < 0.7 * view {
+                    ((view - content) / 2.0).floor()
+                } else {
+                    0.0
+                };
+                let out = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        ui.add_space(lead);
                         let t = ctx.input(|i| i.time) as f32;
                         let pulse = pulsing.then(|| (t % 1.6) / 1.6);
                         self.hero(ui, &d, b, &why, pulse);
@@ -607,12 +619,16 @@ impl App {
                             let tallest = self.col_h[0].max(self.col_h[1]);
                             let room = ui.available_height() - 16.0;
                             // The limited view has little to show: level only.
+                            // Limited: each card its own height, no levelling.
                             let target = if d.limited {
-                                tallest
+                                0.0
                             } else {
                                 tallest.max(room.min(tallest * 1.25))
                             };
-                            let extra = [target - self.col_h[0], target - self.col_h[1]];
+                            let extra = [
+                                (target - self.col_h[0]).max(0.0),
+                                (target - self.col_h[1]).max(0.0),
+                            ];
                             let left = (w - gap()) * 0.6;
                             let mut h = [0.0; 2];
                             ui.horizontal_top(|ui| {
@@ -648,6 +664,11 @@ impl App {
                             let _ = decoys(ui, &d, 0.0);
                         }
                     });
+                let h = [out.content_size.y - lead, out.inner_rect.height()];
+                if (h[0] - self.page_h[0]).abs() + (h[1] - self.page_h[1]).abs() > 0.5 {
+                    self.page_h = h;
+                    ctx.request_repaint();
+                }
             });
     }
 }
@@ -837,15 +858,9 @@ impl App {
         }
     }
 
-    /// alerts draws the alerts card, `extra` taller than its content (the
-    /// short limited view sits centred in it).
+    /// alerts draws the alerts card, `extra` taller than its content.
     fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>, extra: f32) -> f32 {
         let p = Pal::of(ui);
-        let above = if d.limited {
-            (extra / 2.0).floor()
-        } else {
-            0.0
-        };
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(icon(I_BELL, 15.0, p.dim));
@@ -861,7 +876,6 @@ impl App {
             });
             ui.add_space(4.0);
             if d.limited {
-                ui.add_space(above);
                 self.limited_alerts(ui, d);
             } else if d.alerts.is_empty() {
                 empty(
@@ -883,7 +897,7 @@ impl App {
                     .color(p.dim),
                 );
             }
-            above + pad_to(ui, extra - above)
+            pad_to(ui, extra)
         })
         .inner
     }
