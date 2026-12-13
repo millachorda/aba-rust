@@ -7,6 +7,7 @@ use windows::Win32::UI::WindowsAndMessaging::{SHOW_WINDOW_CMD, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, w};
 
 use super::elevate::{ErrRelaunched, PAUSE_FLAG, set_no_pause};
+use crate::session::escape_arg;
 use crate::{procinfo, ui, winsec};
 
 /// SW_SHOWMINNOACTIVE
@@ -121,61 +122,4 @@ pub(super) fn should_pause() -> bool {
     };
     snap.get(&me.ppid)
         .is_some_and(|p| p.exe.eq_ignore_ascii_case("explorer.exe"))
-}
-
-/// Go's `syscall.EscapeArg`: quotes s for the Windows command-line parser
-/// (CommandLineToArgvW rules). (A copy of the private ones in `session`,
-/// `svcctl` and `notify`.)
-pub(super) fn escape_arg(s: &str) -> String {
-    if s.is_empty() {
-        return "\"\"".into();
-    }
-    let needs_backslash = s.contains(['"', '\\']);
-    let has_space = s.contains([' ', '\t']);
-    if !needs_backslash && !has_space {
-        return s.into();
-    }
-    if !needs_backslash {
-        return format!("\"{s}\"");
-    }
-    let mut b = String::with_capacity(s.len() + 2);
-    if has_space {
-        b.push('"');
-    }
-    let mut slashes = 0;
-    for c in s.chars() {
-        match c {
-            '\\' => slashes += 1,
-            '"' => {
-                b.extend(std::iter::repeat_n('\\', slashes + 1));
-                slashes = 0;
-            }
-            _ => slashes = 0,
-        }
-        b.push(c);
-    }
-    if has_space {
-        b.extend(std::iter::repeat_n('\\', slashes));
-        b.push('"');
-    }
-    b
-}
-
-#[cfg(test)]
-mod tests {
-    use super::escape_arg;
-
-    #[test]
-    fn escape_arg_matches_go() {
-        for (i, want) in [
-            ("", r#""""#),
-            ("abc", "abc"),
-            ("a b", r#""a b""#),
-            (r"C:\x y\", r#""C:\x y\\""#),
-            (r#"a"b"#, r#"a\"b"#),
-            (r"C:\x", r"C:\x"),
-        ] {
-            assert_eq!(escape_arg(i), want, "{i}");
-        }
-    }
 }

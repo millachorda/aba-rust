@@ -16,24 +16,25 @@
 use std::collections::HashSet;
 
 use anyhow::{Context, anyhow, bail};
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::GroupPolicy::{RP_FORCE, RefreshPolicyEx};
 use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 use windows::Win32::System::Registry::{
     HKEY, HKEY_LOCAL_MACHINE, KEY_ALL_ACCESS, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, REG_DWORD,
-    REG_MULTI_SZ, REG_OPTION_NON_VOLATILE, REG_QWORD, REG_SAM_FLAGS, REG_SZ, REG_VALUE_TYPE,
-    RegCloseKey, RegCreateKeyExW, RegDeleteKeyW, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
-    RegSetValueExW,
+    REG_MULTI_SZ, REG_SZ,
 };
 use windows::Win32::System::Services::{
     CloseServiceHandle, ControlService, OpenSCManagerW, OpenServiceW, SC_MANAGER_CONNECT,
     SERVICE_CONTROL_PARAMCHANGE, SERVICE_PAUSE_CONTINUE, SERVICE_STATUS,
 };
-use windows::core::{HSTRING, PWSTR, s, w};
+use windows::core::{s, w};
 
 use super::{ADDR, namespaces, pools, valid_pool};
+pub(crate) use crate::regkey::{Key, encode_multi_sz};
+#[cfg(test)]
+pub(crate) use crate::regkey::{decode_multi_sz, delete_key};
+use crate::regkey::{not_exist, utf16z, win_err};
 
 pub(crate) const NRPT_LOCAL: &str =
     r"SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig";
@@ -217,7 +218,7 @@ fn write_rule(parent: &Key, name: &str, names: &[String], server: &str) -> anyho
 pub(crate) fn remove_at(root: HKEY, base: &str) -> (usize, Option<anyhow::Error>) {
     let k = match Key::open(root, base, KEY_ALL_ACCESS) {
         Ok(k) => k,
-        Err(e) if e == ERROR_FILE_NOT_FOUND => return (0, None),
+        Err(e) if not_exist(&e) => return (0, None),
         Err(e) => return (0, Some(win_err(e, base))),
     };
     let subs = match k.sub_key_names() {
@@ -238,7 +239,7 @@ pub(crate) fn remove_at(root: HKEY, base: &str) -> (usize, Option<anyhow::Error>
 pub(crate) fn count_at(root: HKEY, base: &str) -> anyhow::Result<usize> {
     let k = match Key::open(root, base, KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE) {
         Ok(k) => k,
-        Err(e) if e == ERROR_FILE_NOT_FOUND => return Ok(0),
+        Err(e) if not_exist(&e) => return Ok(0),
         Err(e) => return Err(win_err(e, base)),
     };
     Ok(k.sub_key_names()?.iter().filter(|s| is_ours(s)).count())
@@ -291,203 +292,4 @@ fn join(errs: Vec<anyhow::Error>) -> anyhow::Result<()> {
             .collect::<Vec<_>>()
             .join("\n")
     ))
-}
-
-fn win_err(e: WIN32_ERROR, what: &str) -> anyhow::Error {
-    anyhow::Error::new(windows::core::Error::from(e.to_hresult())).context(what.to_string())
-}
-
-fn utf16z(s: &str) -> Vec<u8> {
-    s.encode_utf16()
-        .chain([0])
-        .flat_map(u16::to_le_bytes)
-        .collect()
-}
-
-/// REG_MULTI_SZ: each string and its NUL, then one more NUL (Go: `SetStringsValue`).
-pub(crate) fn encode_multi_sz(list: &[String]) -> anyhow::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    for s in list {
-        if s.contains('\0') {
-            bail!("a registry string can't hold a NUL");
-        }
-        out.extend(utf16z(s));
-    }
-    out.extend([0, 0]);
-    Ok(out)
-}
-
-/// Reads REG_MULTI_SZ data back (Go: `GetStringsValue`): the strings ended by a NUL.
-pub(crate) fn decode_multi_sz(data: &[u16]) -> Vec<String> {
-    let p = data.strip_suffix(&[0]).unwrap_or(data); // the last terminating NUL
-    let mut out = Vec::new();
-    let mut from = 0;
-    for (i, &c) in p.iter().enumerate() {
-        if c == 0 {
-            out.push(String::from_utf16_lossy(&p[from..i]));
-            from = i + 1;
-        }
-    }
-    out
-}
-
-/// Deletes key `name` under `parent` (it must have no subkeys).
-pub(crate) fn delete_key(parent: HKEY, name: &str) -> anyhow::Result<()> {
-    // SAFETY: plain Win32 call.
-    let r = unsafe { RegDeleteKeyW(parent, &HSTRING::from(name)) };
-    if r == ERROR_SUCCESS {
-        Ok(())
-    } else {
-        Err(win_err(r, name))
-    }
-}
-
-/// An open registry key, closed when dropped.
-pub(crate) struct Key(pub(crate) HKEY);
-
-impl Drop for Key {
-    fn drop(&mut self) {
-        // SAFETY: self.0 was opened by RegOpenKeyExW or RegCreateKeyExW.
-        unsafe {
-            let _ = RegCloseKey(self.0);
-        }
-    }
-}
-
-impl Key {
-    pub(crate) fn open(parent: HKEY, path: &str, sam: REG_SAM_FLAGS) -> Result<Key, WIN32_ERROR> {
-        let mut k = HKEY::default();
-        // SAFETY: k is a valid out pointer.
-        let r = unsafe { RegOpenKeyExW(parent, &HSTRING::from(path), None, sam, &mut k) };
-        if r == ERROR_SUCCESS {
-            Ok(Key(k))
-        } else {
-            Err(r)
-        }
-    }
-
-    pub(crate) fn create(parent: HKEY, path: &str) -> anyhow::Result<Key> {
-        let mut k = HKEY::default();
-        // SAFETY: k is a valid out pointer.
-        let r = unsafe {
-            RegCreateKeyExW(
-                parent,
-                &HSTRING::from(path),
-                None,
-                None,
-                REG_OPTION_NON_VOLATILE,
-                KEY_ALL_ACCESS,
-                None,
-                &mut k,
-                None,
-            )
-        };
-        if r == ERROR_SUCCESS {
-            Ok(Key(k))
-        } else {
-            Err(win_err(r, path))
-        }
-    }
-
-    pub(crate) fn sub_key_names(&self) -> anyhow::Result<Vec<String>> {
-        let mut out = Vec::new();
-        let mut buf = [0u16; 256]; // key names are at most 255 characters
-        for i in 0.. {
-            let mut n = buf.len() as u32;
-            // SAFETY: buf holds n characters.
-            let r = unsafe {
-                RegEnumKeyExW(
-                    self.0,
-                    i,
-                    Some(PWSTR(buf.as_mut_ptr())),
-                    &mut n,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
-            };
-            match r {
-                ERROR_SUCCESS => out.push(String::from_utf16_lossy(&buf[..n as usize])),
-                windows::Win32::Foundation::ERROR_NO_MORE_ITEMS => break,
-                e => return Err(win_err(e, "enumerating registry keys")),
-            }
-        }
-        Ok(out)
-    }
-
-    pub(crate) fn delete_sub_key(&self, name: &str) -> anyhow::Result<()> {
-        delete_key(self.0, name)
-    }
-
-    fn get(&self, name: &str) -> Option<(REG_VALUE_TYPE, Vec<u8>)> {
-        let name = HSTRING::from(name);
-        let mut typ = REG_VALUE_TYPE::default();
-        let mut n = 0u32;
-        // SAFETY: a size query, then a read into a buffer of that size.
-        unsafe {
-            if RegQueryValueExW(self.0, &name, None, Some(&mut typ), None, Some(&mut n))
-                != ERROR_SUCCESS
-            {
-                return None;
-            }
-            let mut buf = vec![0u8; n as usize];
-            if RegQueryValueExW(
-                self.0,
-                &name,
-                None,
-                Some(&mut typ),
-                Some(buf.as_mut_ptr()),
-                Some(&mut n),
-            ) != ERROR_SUCCESS
-            {
-                return None;
-            }
-            buf.truncate(n as usize);
-            Some((typ, buf))
-        }
-    }
-
-    fn get_utf16(&self, name: &str, want: REG_VALUE_TYPE) -> Option<Vec<u16>> {
-        let (_, b) = self.get(name).filter(|(t, _)| *t == want)?;
-        Some(
-            b.as_chunks::<2>()
-                .0
-                .iter()
-                .map(|c| u16::from_le_bytes(*c))
-                .collect(),
-        )
-    }
-
-    /// A REG_SZ value, up to its first NUL.
-    pub(crate) fn get_string(&self, name: &str) -> Option<String> {
-        let w = self.get_utf16(name, REG_SZ)?;
-        let end = w.iter().position(|&c| c == 0).unwrap_or(w.len());
-        Some(String::from_utf16_lossy(&w[..end]))
-    }
-
-    pub(crate) fn get_strings(&self, name: &str) -> Option<Vec<String>> {
-        Some(decode_multi_sz(&self.get_utf16(name, REG_MULTI_SZ)?))
-    }
-
-    /// A REG_DWORD or REG_QWORD value.
-    pub(crate) fn get_int(&self, name: &str) -> Option<u64> {
-        match self.get(name)? {
-            (REG_DWORD, b) if b.len() == 4 => {
-                Some(u64::from(u32::from_le_bytes(b.try_into().ok()?)))
-            }
-            (REG_QWORD, b) if b.len() == 8 => Some(u64::from_le_bytes(b.try_into().ok()?)),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn set(&self, name: &str, typ: REG_VALUE_TYPE, data: &[u8]) -> anyhow::Result<()> {
-        // SAFETY: plain Win32 call.
-        let r = unsafe { RegSetValueExW(self.0, &HSTRING::from(name), None, typ, Some(data)) };
-        if r == ERROR_SUCCESS {
-            Ok(())
-        } else {
-            Err(win_err(r, name))
-        }
-    }
 }

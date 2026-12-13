@@ -35,6 +35,7 @@ pub mod platform;
 pub mod procinfo;
 pub mod provenance;
 pub mod recorder;
+pub(crate) mod regkey;
 pub mod report;
 pub mod respond;
 pub mod service;
