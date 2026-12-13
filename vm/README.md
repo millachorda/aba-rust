@@ -84,10 +84,6 @@ Para medir la latencia se usan tres datos de cada alerta:
 
 Esto solo compila y copia. No ejecuta nada de ABA ni ningún simulador.
 
-> El `aba.exe` de Rust todavía no tiene CLI (en `PORT-STATUS.md`, `cli` aparece como
-> pendiente). La ronda de Rust solo sirve cuando esté portada. Mientras tanto, puedes hacer
-> la ronda de Go para tener la referencia.
-
 En una PowerShell normal (sin administrador). Necesitas Go para compilar el ABA de Go:
 
 ```powershell
