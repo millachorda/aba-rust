@@ -103,7 +103,6 @@ const I_WARN: &str = "\u{E7BA}";
 const I_INFO: &str = "\u{E946}";
 const I_LOCK: &str = "\u{E72E}";
 const I_GLOBE: &str = "\u{E774}";
-const I_PAUSE: &str = "\u{E769}";
 const I_BLOCK: &str = "\u{E733}";
 const I_REFRESH: &str = "\u{E72C}";
 const I_DOC: &str = "\u{E8A5}";
@@ -111,6 +110,9 @@ const I_CLOCK: &str = "\u{E823}";
 const I_ADMIN: &str = "\u{E7EF}";
 const I_BAIT: &str = "\u{E8D7}"; // a key: baits are fake secrets
 const I_UPDATE: &str = "\u{E895}";
+const I_BELL: &str = "\u{EA8F}";
+const I_CHEVRON_DOWN: &str = "\u{E70D}";
+const I_CHEVRON_UP: &str = "\u{E70E}";
 const I_MORE: &str = "\u{E712}";
 const I_GEAR: &str = "\u{E713}";
 
@@ -353,7 +355,10 @@ fn compact() -> bool {
     COMPACT.with(|c| c.get())
 }
 
-/// gap is the space between cards: 16, or 12 in a short window.
+/// VGAP is the one space between the page's bands: hero, figures, cards.
+const VGAP: f32 = 32.0;
+
+/// gap is the space between cards side by side: 16, or 12 in a short window.
 fn gap() -> f32 {
     if compact() { 12.0 } else { 16.0 }
 }
@@ -361,16 +366,6 @@ fn gap() -> f32 {
 /// card: a rounded surface filling the width it's given.
 fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
     card_m(ui, if compact() { 16 } else { 20 }, add)
-}
-
-/// card_tall: a card at least min_h tall (side-by-side cards match, and the
-/// last row reaches the bottom of the window).
-fn card_tall<R>(ui: &mut Ui, min_h: f32, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
-    let m: i8 = if compact() { 16 } else { 20 };
-    card_m(ui, m, |ui| {
-        ui.set_min_height(min_h - 2.0 * f32::from(m) - 2.0);
-        add(ui)
-    })
 }
 
 fn card_m<R>(ui: &mut Ui, m: i8, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
@@ -575,8 +570,8 @@ impl App {
                     .show(ui, |ui| {
                         let t = ctx.input(|i| i.time) as f32;
                         let pulse = pulsing.then(|| (t % 1.6) / 1.6);
-                        self.hero(ui, &d, b, &why, now, pulse);
-                        ui.add_space(gap());
+                        self.hero(ui, &d, b, &why, pulse);
+                        ui.add_space(VGAP - 8.0);
                         if d.at.is_none() {
                             return;
                         }
@@ -584,11 +579,9 @@ impl App {
                             not_installed(ui);
                             return;
                         }
-                        tiles(ui, &d);
-                        ui.add_space(gap());
+                        tiles(ui, &d, now);
+                        ui.add_space(VGAP - 8.0);
                         let w = ui.available_width();
-                        // What's left of the window: both cards reach its bottom.
-                        let fill = ui.available_height();
                         if w >= 760.0 {
                             let left = (w - gap()) * 0.62;
                             ui.horizontal_top(|ui| {
@@ -596,22 +589,24 @@ impl App {
                                 ui.allocate_ui_with_layout(
                                     vec2(left, 0.0),
                                     Layout::top_down(egui::Align::Min),
-                                    |ui| self.alerts(ui, &d, now, fill),
+                                    |ui| self.alerts(ui, &d, now),
                                 );
                                 ui.allocate_ui_with_layout(
                                     vec2(ui.available_width(), 0.0),
                                     Layout::top_down(egui::Align::Min),
                                     |ui| {
-                                        let h = health(ui, &d, 0.0);
-                                        decoys(ui, &d, fill - h - gap());
+                                        health(ui, &d);
+                                        ui.add_space(gap() - 8.0);
+                                        decoys(ui, &d);
                                     },
                                 );
                             });
                         } else {
-                            self.alerts(ui, &d, now, 0.0);
-                            ui.add_space(gap());
-                            health(ui, &d, 0.0);
-                            decoys(ui, &d, 0.0);
+                            self.alerts(ui, &d, now);
+                            ui.add_space(gap() - 8.0);
+                            health(ui, &d);
+                            ui.add_space(gap() - 8.0);
+                            decoys(ui, &d);
                         }
                     });
             });
@@ -619,15 +614,7 @@ impl App {
 }
 
 impl App {
-    fn hero(
-        &mut self,
-        ui: &mut Ui,
-        d: &StatusData,
-        b: Badge,
-        why: &str,
-        now: DateTime<Local>,
-        pulse: Option<f32>,
-    ) {
+    fn hero(&mut self, ui: &mut Ui, d: &StatusData, b: Badge, why: &str, pulse: Option<f32>) {
         let p = Pal::of(ui);
         let c = p.badge(b);
         let loading = d.at.is_none();
@@ -673,18 +660,6 @@ impl App {
                         return;
                     }
                     ui.add(egui::Label::new(RichText::new(why).size(15.0)).wrap());
-                    let hb = d
-                        .state
-                        .as_ref()
-                        .and_then(|s| s.heartbeat)
-                        .map_or("never".into(), |t| app::ago(t, now));
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        let tip = "When ABA last checked in";
-                        ui.label(icon(I_CLOCK, 12.0, p.dim)).on_hover_text(tip);
-                        ui.label(RichText::new(format!("Checked {hb}")).small().color(p.dim))
-                            .on_hover_text(tip);
-                    });
                 });
                 let r = ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if loading {
@@ -716,12 +691,48 @@ impl App {
                         let r = self.shared.run_aba(&["alerts"], true);
                         self.act(r, None);
                     }
-                } else if let (_, Some(a)) = app::waiting(d)
-                    && button(ui, I_WARN, "Review now", true, "Open the alert and decide").clicked()
-                {
+                    return;
+                }
+                let (n, newest) = app::waiting(d);
+                let Some(a) = newest else { return };
+                // One alert with a recommended answer: offer it right here.
+                // Trusting a program is never one click away: that's only in
+                // the alert's own panel.
+                let rec = app::choices(a).into_iter().find(|c| c.primary);
+                let mut review = false;
+                match rec {
+                    Some(c) if n == 1 => {
+                        let label = format!("{} (recommended)", c.label);
+                        if button(ui, I_BLOCK, &label, true, &c.hint).clicked() {
+                            let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
+                            let r = self.shared.run_aba(&args, true);
+                            self.act(r, None);
+                        }
+                        review |= button(
+                            ui,
+                            I_DOC,
+                            "Review",
+                            false,
+                            "What happened, and every answer you can give",
+                        )
+                        .clicked();
+                    }
+                    _ => {
+                        review |= button(
+                            ui,
+                            I_WARN,
+                            "Review now",
+                            true,
+                            "Open the newest alert and decide",
+                        )
+                        .clicked();
+                    }
+                }
+                if review {
                     self.selected = Some(a.id.clone());
                     ui.ctx().request_repaint();
                 }
+                return;
             }
             Badge::NotInstalled | Badge::NotRunning => {
                 let (label, tip) = if b == Badge::NotInstalled {
@@ -769,10 +780,11 @@ impl App {
         }
     }
 
-    fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>, min_h: f32) {
+    fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
         let p = Pal::of(ui);
-        card_tall(ui, min_h, |ui| {
+        card(ui, |ui| {
             ui.horizontal(|ui| {
+                ui.label(icon(I_BELL, 15.0, p.dim));
                 card_title(ui, "Recent alerts");
                 let n = if d.limited {
                     d.alert_count
@@ -821,12 +833,12 @@ impl App {
             );
         } else {
             ui.horizontal(|ui| {
-                round_icon(
-                    ui,
-                    I_LOCK,
-                    if d.open_count > 0 { p.warn } else { p.dim },
-                    44.0,
-                );
+                let c = match d.open_count {
+                    0 => p.dim,
+                    _ if app::incident(d.state.as_ref()) => p.bad,
+                    _ => p.warn,
+                };
+                round_icon(ui, I_LOCK, c, 44.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.label(
@@ -836,7 +848,7 @@ impl App {
                     if d.open_count > 0 {
                         ui.label(
                             RichText::new(format!("{} waiting for your answer", d.open_count))
-                                .color(p.warn),
+                                .color(c),
                         );
                     } else {
                         ui.label(RichText::new("all answered").color(p.dim));
@@ -851,15 +863,16 @@ impl App {
             RichText::new("For your safety, only an administrator can see which program did this.")
                 .color(p.dim),
         );
-        ui.add_space(4.0);
-        if button(
-            ui,
-            I_ADMIN,
-            "See details (administrator)",
-            d.open_count > 0,
-            "Opens `aba alerts` in an administrator window",
-        )
-        .clicked()
+        // While one waits, the hero has this button already.
+        if d.open_count == 0
+            && button(
+                ui,
+                I_ADMIN,
+                "See details (administrator)",
+                false,
+                "Opens `aba alerts` in an administrator window",
+            )
+            .clicked()
         {
             let r = self.shared.run_aba(&["alerts"], true);
             self.act(r, None);
@@ -982,12 +995,10 @@ impl App {
         let when = a.time.map_or(String::new(), |t| {
             format!("{} ({})", t.format("%a %-d %b %Y, %H:%M"), app::ago(t, now))
         });
-        ui.label(
-            RichText::new(format!("{when}  ·  alert {}", alerts::short_id(&a.id))).color(p.dim),
-        );
-        egui::ScrollArea::vertical()
+        ui.label(RichText::new(when).color(p.dim));
+        ui.add_space(8.0);
+        let out = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
-            // Shown, so a cut-off last line reads as "more below".
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .show(ui, |ui| {
                 for line in app::reassurance(a) {
@@ -1023,7 +1034,25 @@ impl App {
                     self.act(r, None);
                 }
                 detail_body(ui, a, p, tc);
+                ui.add_space(8.0);
             });
+        // More below: the last lines fade out instead of being cut.
+        let r = out.inner_rect;
+        if out.state.offset.y + r.height() < out.content_size.y - 1.0 {
+            let fade = egui::Rect::from_min_max(
+                egui::pos2(r.left(), r.bottom() - 24.0),
+                egui::pos2(r.right() - ui.spacing().scroll.bar_width - 4.0, r.bottom()),
+            );
+            let mut mesh = egui::Mesh::default();
+            let clear = p.surface.gamma_multiply(0.0);
+            mesh.colored_vertex(fade.left_top(), clear);
+            mesh.colored_vertex(fade.right_top(), clear);
+            mesh.colored_vertex(fade.left_bottom(), p.surface);
+            mesh.colored_vertex(fade.right_bottom(), p.surface);
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(1, 3, 2);
+            ui.painter().add(Shape::mesh(mesh));
+        }
     }
 
     fn status_bar(&mut self, ui: &mut Ui, d: &StatusData, b: Badge) {
@@ -1183,6 +1212,7 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
                     }
                 });
             };
+            row(ui, "Alert ID", alerts::short_id(&a.id), false);
             row(ui, "Program", &a.exe_name(), false);
             row(ui, "Process ID", &pr.pid.to_string(), false);
             if !pr.image.is_empty() {
@@ -1276,37 +1306,56 @@ fn not_installed(ui: &mut Ui) {
     });
 }
 
-/// The four figures under the hero.
-fn tiles(ui: &mut Ui, d: &StatusData) {
+/// The three figures under the hero.
+fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
     let p = Pal::of(ui);
     let st = d.state.as_ref();
     let (healthy, total) = app::bait_counts(st);
     let frozen = st.map_or(0, |s| s.frozen.len());
-    let review = app::waiting(d).0;
-    let blocked = st.map_or(0, |s| s.blocked.len());
+    let cut = st.map_or(0, |s| s.blocked.len());
+    // Programs, not holds: one program is often both frozen and cut off.
+    let stopped = match st {
+        // shortcut: the public summary has only the two counts, so the overlap
+        // is a guess (the larger one); exact with administrator rights.
+        Some(_) if d.limited => frozen.max(cut),
+        Some(s) => {
+            let mut who: Vec<&str> = s.frozen.iter().map(|f| f.image.as_str()).collect();
+            who.extend(s.blocked.iter().map(|b| b.path.as_str()));
+            who.sort_by_key(|w| w.to_lowercase());
+            who.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+            who.len()
+        }
+        None => 0,
+    };
     let iso = st.and_then(|s| s.isolation.as_ref());
     let baits_ok = total > 0 && healthy == total;
-    let items: [(&str, Color32, String, String, &str); 4] = [
+    let held = [
+        (frozen > 0).then(|| format!("{frozen} frozen")),
+        (cut > 0).then(|| format!("{cut} internet cut")),
+    ];
+    let held: Vec<String> = held.into_iter().flatten().collect();
+    let items: [(&str, Color32, String, String, &str); 3] = [
         (
             if baits_ok { I_CHECK } else { I_WARN },
             if baits_ok { p.good } else { p.warn },
             format!("{healthy}/{total}"),
             "Decoys in place".into(),
-            "Fake passwords and wallets ABA watches. Only a stealer opens them.",
-        ),
-        (
-            I_PAUSE,
-            if frozen > 0 { p.warn } else { p.dim },
-            frozen.to_string(),
-            "Frozen now".into(),
-            "Programs ABA is holding frozen right now, after they opened a decoy.",
+            "Fake secrets placed where stealers look. Only a stealer would read them.",
         ),
         (
             I_BLOCK,
-            if blocked > 0 { p.warn } else { p.dim },
-            blocked.to_string(),
-            "Blocked now".into(),
-            "Programs ABA is keeping off the internet right now.",
+            if stopped > 0 { p.info } else { p.dim },
+            match stopped {
+                0 => "None".into(),
+                1 => "1 program".into(),
+                n => format!("{n} programs"),
+            },
+            if held.is_empty() {
+                "Stopped now".into()
+            } else {
+                format!("Stopped now · {}", held.join(" · "))
+            },
+            "Programs ABA is holding right now: frozen, or with their internet cut.",
         ),
         match iso {
             Some(i) => (
@@ -1320,15 +1369,16 @@ fn tiles(ui: &mut Ui, d: &StatusData) {
                 "ABA cut this PC off the network during an attack.",
             ),
             None => (
-                if review > 0 { I_WARN } else { I_CHECK },
-                if review > 0 { p.warn } else { p.good },
-                review.to_string(),
-                "To review".into(),
-                "Alerts waiting for your answer.",
+                I_CLOCK,
+                p.dim,
+                st.and_then(|s| s.heartbeat)
+                    .map_or("Never".into(), |t| app::ago(t, now)),
+                "Last check-in".into(),
+                "When ABA's service last reported in.",
             ),
         },
     ];
-    let cols = if ui.available_width() >= 640.0 { 4 } else { 2 };
+    let cols = if ui.available_width() >= 480.0 { 3 } else { 1 };
     let gap = gap();
     let w = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
     for row in items.chunks(cols) {
@@ -1358,13 +1408,12 @@ fn tiles(ui: &mut Ui, d: &StatusData) {
                 );
             }
         });
-        ui.add_space(gap - 8.0);
     }
 }
 
-/// The health card: each check the service reports, and updates.
-/// The decoys card: every decoy file ABA watches, by name.
-fn decoys(ui: &mut Ui, d: &StatusData, min_h: f32) {
+/// The decoys card: every decoy file ABA watches, by name (a count only
+/// without administrator rights: the public summary has no names).
+fn decoys(ui: &mut Ui, d: &StatusData) {
     let p = Pal::of(ui);
     let Some(st) = d.state.as_ref() else { return };
     let mut live: Vec<_> = st
@@ -1376,34 +1425,39 @@ fn decoys(ui: &mut Ui, d: &StatusData, min_h: f32) {
         return;
     }
     live.sort_by(|a, b| a.name.cmp(&b.name));
-    ui.add_space(gap() - 8.0);
-    card_tall(ui, min_h, |ui| {
+    let named = live.iter().all(|b| !b.name.is_empty());
+    card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(icon(I_BAIT, 15.0, p.dim));
             card_title(ui, "Decoys");
             chip(ui, &live.len().to_string(), p.dim);
         });
-        if compact() {
-            // A short window: the names on one line.
-            let names: Vec<&str> = live.iter().map(|b| b.name.as_str()).collect();
-            ui.add(
-                egui::Label::new(RichText::new(names.join("  ·  ")).small().color(p.dim))
-                    .truncate(),
-            );
-            return;
-        }
         ui.add(
             egui::Label::new(
-                RichText::new("Fake secrets no program of yours opens. Only a stealer would.")
-                    .small()
-                    .color(p.dim),
+                RichText::new(
+                    "Fake secrets placed where stealers look. Only a stealer would read them.",
+                )
+                .small()
+                .color(p.dim),
             )
             .wrap(),
         );
+        if !named {
+            hang(
+                ui,
+                icon(I_LOCK, 12.0, p.dim),
+                RichText::new("Their names need administrator rights.").color(p.dim),
+            );
+            return;
+        }
         ui.add_space(2.0);
+        // A short window shows two and "+N more", which opens the rest.
+        let key = ui.make_persistent_id("decoys-all");
+        let all = !compact() || ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(false);
+        let shown = if all { live.len() } else { live.len().min(2) };
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            for b in live {
+            for b in &live[..shown] {
                 let ok = b.status == "ok";
                 let mut job = egui::text::LayoutJob::default();
                 let mut f =
@@ -1415,8 +1469,7 @@ fn decoys(ui: &mut Ui, d: &StatusData, min_h: f32) {
                 job.append(&b.name, 6.0, f);
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
                 // A chip never breaks: it moves to the next line whole.
-                let w = galley.size().x + 18.0;
-                if ui.available_size_before_wrap().x < w {
+                if ui.available_size_before_wrap().x < galley.size().x + 18.0 {
                     ui.end_row();
                 }
                 Frame::new()
@@ -1429,14 +1482,21 @@ fn decoys(ui: &mut Ui, d: &StatusData, min_h: f32) {
                     .response
                     .on_hover_text(if ok { "In place" } else { "Missing or changed" });
             }
+            if shown < live.len() {
+                let r = ui.link(format!("+{} more", live.len() - shown));
+                focus_ring(ui, &r, 4);
+                if r.clicked() {
+                    ui.data_mut(|m| m.insert_temp(key, true));
+                }
+            }
         });
     });
 }
 
-/// health draws the health card and returns its height.
-fn health(ui: &mut Ui, d: &StatusData, min_h: f32) -> f32 {
+/// The health card: each check the service reports, and updates.
+fn health(ui: &mut Ui, d: &StatusData) {
     let p = Pal::of(ui);
-    card_tall(ui, min_h, |ui| {
+    card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(icon(I_GEAR, 15.0, p.dim));
             card_title(ui, "Health");
@@ -1465,34 +1525,66 @@ fn health(ui: &mut Ui, d: &StatusData, min_h: f32) -> f32 {
                 format!("{bad} of {} parts need attention", rows.len()),
             )
         };
-        let mut job = egui::text::LayoutJob::default();
-        job.append(ico, 0.0, egui::TextFormat::simple(icon_font(14.0), c));
-        job.append(&head, 8.0, egui::TextFormat::simple(semibold(14.5), p.text));
-        egui::CollapsingHeader::new(job)
-            // Open by itself when something's wrong (a new id, so it reopens).
-            .id_salt(("health", bad > 0))
-            .default_open(bad > 0)
-            .show(ui, |ui| {
-                for (ok, name, detail) in rows {
-                    let mut t = egui::text::LayoutJob::default();
-                    t.append(&name, 0.0, egui::TextFormat::simple(semibold(14.0), p.text));
-                    if !detail.is_empty() {
-                        t.append(
-                            &format!("  ·  {detail}"),
-                            0.0,
-                            egui::TextFormat::simple(FontId::proportional(12.5), p.dim),
-                        );
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label(icon(
-                            if ok { I_CHECK } else { I_CROSS },
-                            13.0,
-                            if ok { p.good } else { p.bad },
-                        ));
-                        ui.add(egui::Label::new(t).truncate());
-                    });
-                }
+        // The whole line opens the list; it starts open when something's wrong.
+        let key = ui.make_persistent_id(("health-open", bad > 0));
+        let open = ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(bad > 0);
+        let bg = ui.painter().add(Shape::Noop);
+        let row = ui.horizontal(|ui| {
+            ui.label(icon(ico, 14.0, c));
+            ui.label(RichText::new(&head).font(semibold(14.5)));
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(icon(
+                    if open { I_CHEVRON_UP } else { I_CHEVRON_DOWN },
+                    12.0,
+                    p.dim,
+                ));
             });
+        });
+        let r = ui
+            .interact(row.response.rect, key.with("row"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(if open {
+                "Hide the parts"
+            } else {
+                "Show each part"
+            });
+        if r.hovered() {
+            ui.painter().set(
+                bg,
+                egui::epaint::RectShape::filled(
+                    row.response.rect.expand2(vec2(6.0, 3.0)),
+                    CornerRadius::same(6),
+                    p.hover,
+                ),
+            );
+        }
+        focus_ring(ui, &r, 6);
+        if r.clicked() {
+            ui.data_mut(|m| m.insert_temp(key, !open));
+        }
+        if open {
+            let indent = ui.spacing().item_spacing.x + 14.0;
+            for (ok, name, detail) in rows {
+                let mut t = egui::text::LayoutJob::default();
+                t.append(&name, 0.0, egui::TextFormat::simple(semibold(13.5), p.text));
+                if !detail.is_empty() {
+                    t.append(
+                        &format!("  ·  {detail}"),
+                        0.0,
+                        egui::TextFormat::simple(FontId::proportional(12.5), p.dim),
+                    );
+                }
+                ui.horizontal(|ui| {
+                    ui.add_space(indent);
+                    ui.label(icon(
+                        if ok { I_CHECK } else { I_CROSS },
+                        12.0,
+                        if ok { p.good } else { p.bad },
+                    ));
+                    ui.add(egui::Label::new(t).truncate());
+                });
+            }
+        }
         ui.add_space(4.0);
         ui.separator();
         let auto = d.cfg.as_ref().is_some_and(|c| c.auto_update);
@@ -1514,10 +1606,7 @@ fn health(ui: &mut Ui, d: &StatusData, min_h: f32) -> f32 {
                 ui.label(RichText::new(text).color(if auto { p.good } else { p.dim }));
             });
         });
-    })
-    .response
-    .rect
-    .height()
+    });
 }
 
 #[cfg(test)]
