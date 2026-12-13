@@ -216,6 +216,9 @@ pub struct App {
     hero_buttons_w: f32,
     /// Last frame's heights of the two card columns, unpadded, to even them.
     col_h: [f32; 2],
+    /// Last frame's detail content height and its section tops.
+    detail_h: f32,
+    detail_breaks: Vec<f32>,
     /// Last frame's page content height and visible height.
     page_h: [f32; 2],
 }
@@ -243,6 +246,8 @@ impl App {
             frames: 0,
             hero_buttons_w: 360.0,
             col_h: [0.0; 2],
+            detail_h: 0.0,
+            detail_breaks: Vec::new(),
             page_h: [0.0; 2],
         }
     }
@@ -356,6 +361,11 @@ fn state_chip(ui: &mut Ui, a: &Alert) {
         .show(ui, |ui| {
             ui.add(egui::Label::new(job).selectable(false));
         });
+}
+
+thread_local! {
+    /// The detail panel's section tops this frame (see `section`).
+    static BREAKS: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 thread_local! {
@@ -608,21 +618,17 @@ impl App {
                         ui.add_space(VGAP - 8.0);
                         let w = ui.available_width();
                         if w >= 760.0 {
-                            // Both columns end level, and together reach the
-                            // window's foot, short of leaving a card mostly
-                            // empty. Heights are last frame's, without padding.
+                            // Two columns that end level (heights are last
+                            // frame's, unpadded): the shorter one's last card
+                            // takes the difference. Which cards go where keeps
+                            // that difference small, so no card is left empty:
+                            // alerts | health + decoys, or, with administrator
+                            // rights missing (short alerts card), alerts +
+                            // decoys | health with its parts shown.
                             let tallest = self.col_h[0].max(self.col_h[1]);
-                            let room = ui.available_height() - 16.0;
-                            // The limited view has little to show: level only.
-                            // Limited: each card its own height, no levelling.
-                            let target = if d.limited {
-                                0.0
-                            } else {
-                                tallest.max(room.min(tallest * 1.25))
-                            };
                             let extra = [
-                                (target - self.col_h[0]).max(0.0),
-                                (target - self.col_h[1]).max(0.0),
+                                (tallest - self.col_h[0]).max(0.0),
+                                (tallest - self.col_h[1]).max(0.0),
                             ];
                             let left = (w - gap()) * 0.6;
                             let mut h = [0.0; 2];
@@ -631,18 +637,28 @@ impl App {
                                 let r = ui.allocate_ui_with_layout(
                                     vec2(left, 0.0),
                                     Layout::top_down(egui::Align::Min),
-                                    |ui| self.alerts(ui, &d, now, extra[0]),
+                                    |ui| {
+                                        if d.limited {
+                                            let _ = self.alerts(ui, &d, now, 0.0);
+                                            ui.add_space(gap() - 8.0);
+                                            decoys(ui, &d, extra[0])
+                                        } else {
+                                            self.alerts(ui, &d, now, extra[0])
+                                        }
+                                    },
                                 );
                                 h[0] = r.response.rect.height() - r.inner;
                                 let r = ui.allocate_ui_with_layout(
                                     vec2(ui.available_width(), 0.0),
                                     Layout::top_down(egui::Align::Min),
                                     |ui| {
-                                        // Room to spare: the parts show from the start.
-                                        let roomy = !d.limited && self.selected.is_none();
-                                        health(ui, &d, roomy);
-                                        ui.add_space(gap() - 8.0);
-                                        decoys(ui, &d, extra[1])
+                                        if d.limited {
+                                            health(ui, &d, true, extra[1])
+                                        } else {
+                                            let _ = health(ui, &d, false, 0.0);
+                                            ui.add_space(gap() - 8.0);
+                                            decoys(ui, &d, extra[1])
+                                        }
                                     },
                                 );
                                 h[1] = r.response.rect.height() - r.inner;
@@ -654,7 +670,7 @@ impl App {
                         } else {
                             let _ = self.alerts(ui, &d, now, 0.0);
                             ui.add_space(gap() - 8.0);
-                            health(ui, &d, false);
+                            let _ = health(ui, &d, false, 0.0);
                             ui.add_space(gap() - 8.0);
                             let _ = decoys(ui, &d, 0.0);
                         }
@@ -969,20 +985,25 @@ impl App {
                     .layout_no_wrap(time.clone(), FontId::proportional(12.5), p.dim)
                     .size()
                     .x;
-                ui.horizontal(|ui| {
+                ui.horizontal_top(|ui| {
                     let title_w = (ui.available_width() - tw - 16.0).max(40.0);
+                    // A narrow row wraps the title (two lines at most).
                     ui.allocate_ui_with_layout(
-                        vec2(title_w, 22.0),
-                        Layout::left_to_right(egui::Align::Center),
+                        vec2(title_w, 0.0),
+                        Layout::top_down(egui::Align::Min),
                         |ui| {
-                            let t = fit(ui, &a.title, &semibold(15.0));
-                            ui.add(
-                                egui::Label::new(RichText::new(t).font(semibold(15.0)))
-                                    .selectable(false),
+                            ui.set_max_width(title_w);
+                            let mut job = egui::text::LayoutJob::single_section(
+                                a.title.clone(),
+                                egui::TextFormat::simple(semibold(15.0), p.text),
                             );
+                            job.wrap.max_width = title_w;
+                            job.wrap.max_rows = 2;
+                            job.wrap.break_anywhere = false;
+                            ui.add(egui::Label::new(job).selectable(false));
                         },
                     );
-                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(Layout::right_to_left(egui::Align::Min), |ui| {
                         ui.add(
                             egui::Label::new(RichText::new(&time).size(12.5).color(p.dim))
                                 .selectable(false),
@@ -1049,7 +1070,10 @@ impl App {
     fn detail(&mut self, ui: &mut Ui, a: &Alert, now: DateTime<Local>) {
         let p = Pal::of(ui);
         let tc = p.tier(&a.tier);
-        ui.horizontal(|ui| {
+        // The pill and the 32 px close button share one centre line.
+        let head = vec2(ui.available_width(), 32.0);
+        ui.allocate_ui_with_layout(head, Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_height(head.y);
             chip(ui, app::tier_word(&a.tier), tc);
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 let r = ui
@@ -1072,6 +1096,26 @@ impl App {
         });
         ui.label(RichText::new(when).color(p.dim));
         ui.add_space(8.0);
+        // The view ends just above a heading, never through one; when there's
+        // more, a hint says so under it. Headings' places are last frame's.
+        let hint_h = 24.0;
+        let room = ui.available_height();
+        let fits = self.detail_h <= room + 0.5;
+        let view = if fits {
+            room
+        } else {
+            self.detail_breaks
+                .iter()
+                .copied()
+                .filter(|b| *b <= room - hint_h && *b > 80.0)
+                .fold(room - hint_h, |best, b| {
+                    if best == room - hint_h {
+                        b
+                    } else {
+                        best.max(b)
+                    }
+                })
+        };
         // A bar that's always there, so "more below" never hides.
         ui.spacing_mut().scroll = egui::style::ScrollStyle {
             dormant_handle_opacity: 1.0,
@@ -1079,8 +1123,11 @@ impl App {
         };
         let out = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
+            .max_height(view)
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .show(ui, |ui| {
+                let top = ui.min_rect().top();
+                BREAKS.with(|b| b.borrow_mut().clear());
                 // What happened, in one sentence, then what it means.
                 if !a.summary.is_empty() {
                     ui.label(&a.summary);
@@ -1132,23 +1179,20 @@ impl App {
                     self.act(r, None);
                 }
                 detail_body(ui, a, p, tc);
-                // Room past the end, so the last line clears the fade.
-                ui.add_space(48.0);
+                ui.add_space(16.0);
+                BREAKS.with(|b| b.borrow().iter().map(|y| y - top).collect::<Vec<f32>>())
             });
-        // More below: the last lines fade out instead of being cut.
+        let breaks = out.inner;
+        let h = out.content_size.y;
+        if breaks != self.detail_breaks || (h - self.detail_h).abs() > 0.5 {
+            self.detail_breaks = breaks;
+            self.detail_h = h;
+            ui.ctx().request_repaint();
+        }
         let r = out.inner_rect;
         if out.state.clamped_offset().y + r.height() < out.content_size.y - 1.0 {
-            let fade =
-                egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 40.0), r.right_bottom());
-            let mut mesh = egui::Mesh::default();
-            let clear = p.surface.gamma_multiply(0.0);
-            mesh.colored_vertex(fade.left_top(), clear);
-            mesh.colored_vertex(fade.right_top(), clear);
-            mesh.colored_vertex(fade.left_bottom(), p.surface);
-            mesh.colored_vertex(fade.right_bottom(), p.surface);
-            mesh.add_triangle(0, 1, 2);
-            mesh.add_triangle(1, 3, 2);
-            ui.painter().add(Shape::mesh(mesh));
+            ui.add_space(4.0);
+            ui.label(RichText::new("More below ↓").small().color(p.dim));
         }
     }
 
@@ -1250,13 +1294,20 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
             ui.horizontal(|ui| {
                 ui.label(icon(I_BAIT, 13.0, tc));
                 ui.label(RichText::new(&h.name).font(semibold(14.5)));
-                let how = if h.access.is_empty() {
-                    "opened"
-                } else {
-                    h.access.as_str()
-                };
-                ui.label(RichText::new(format!("— {how} by {}", a.exe_name())).color(p.dim));
             });
+            let how = if h.access.is_empty() {
+                "opened"
+            } else {
+                h.access.as_str()
+            };
+            ui.label(
+                RichText::new(format!(
+                    "{} by {}",
+                    aba::platform::capital(how),
+                    a.exe_name()
+                ))
+                .color(p.dim),
+            );
             path_label(ui, &h.path, true);
         }
     }
@@ -1399,6 +1450,8 @@ fn fit(ui: &Ui, text: &str, font: &FontId) -> String {
 
 fn section(ui: &mut Ui, title: &str) {
     let p = Pal::of(ui);
+    // Where the detail view may end: just above this heading.
+    BREAKS.with(|b| b.borrow_mut().push(ui.cursor().top()));
     ui.add_space(12.0);
     ui.label(
         RichText::new(title.to_uppercase())
@@ -1704,7 +1757,13 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
                 // A chip never breaks: it moves to the next line whole.
                 let left = live.len() - i - 1;
-                let need = galley.size().x + 18.0 + if left > 0 && row == max_rows { 80.0 } else { 0.0 };
+                let need = galley.size().x
+                    + 18.0
+                    + if left > 0 && row == max_rows {
+                        80.0
+                    } else {
+                        0.0
+                    };
                 if ui.available_size_before_wrap().x < need {
                     if row == max_rows {
                         let r = ui
@@ -1737,7 +1796,8 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
 }
 
 /// The health card: each check the service reports, and updates.
-fn health(ui: &mut Ui, d: &StatusData, roomy: bool) {
+/// health: the card, `extra` taller than its content; returns the padding.
+fn health(ui: &mut Ui, d: &StatusData, roomy: bool, extra: f32) -> f32 {
     let p = Pal::of(ui);
     card(ui, |ui| {
         ui.horizontal(|ui| {
@@ -1790,7 +1850,7 @@ fn health(ui: &mut Ui, d: &StatusData, roomy: bool) {
         let key = ui.make_persistent_id(("health-open", bad > 0));
         let open = ui
             .data(|m| m.get_temp::<bool>(key))
-            .unwrap_or(bad > 0 || (roomy && !compact()));
+            .unwrap_or(bad > 0 || roomy);
         let bg = ui.painter().add(Shape::Noop);
         let row = ui.horizontal(|ui| {
             ui.label(icon(ico, 14.0, c));
@@ -1877,7 +1937,9 @@ fn health(ui: &mut Ui, d: &StatusData, roomy: bool) {
                 ui.label(RichText::new(text).color(if auto { p.good } else { p.dim }));
             });
         });
-    });
+        pad_to(ui, extra)
+    })
+    .inner
 }
 
 /// pad_to: make a card's content about `extra` taller; returns how much
@@ -1966,6 +2028,16 @@ mod tests {
                 let r = ratio(c, over(under, c, TINT[1]));
                 assert!(r >= 4.5, "dark {} chip is {r:.2}:1", t.as_str());
             }
+        }
+    }
+
+    #[test]
+    fn light_grey_badges_read() {
+        // The grey count badges ("3", "9") and chips ("Names hidden ..."):
+        // dim text on its own light tint, over every card background.
+        for under in [LIGHT.surface, LIGHT.selected, LIGHT.hover] {
+            let r = ratio(LIGHT.dim, over(under, LIGHT.dim, TINT[0]));
+            assert!(r >= 4.5, "light grey badge is {r:.2}:1");
         }
     }
 }
