@@ -22,7 +22,7 @@ mod shield;
 pub use shield::{SHIELD_GREEN, shield_rgba};
 
 /// Badge is the one-word answer at the top of the window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Badge {
     Protected,
     Attention,
@@ -96,7 +96,10 @@ pub fn badge(d: &StatusData, now: DateTime<Local>) -> (Badge, String) {
     }
     if svc != svcctl::State::Running {
         if svc == svcctl::State::NotInstalled {
-            return (Badge::NotInstalled, "The ABA service isn't installed.".into());
+            return (
+                Badge::NotInstalled,
+                "The ABA service isn't installed.".into(),
+            );
         }
         return (
             Badge::NotRunning,

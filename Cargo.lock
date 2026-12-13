@@ -18,7 +18,6 @@ dependencies = [
  "memchr",
  "native-tls",
  "num-bigint",
- "raw-window-handle",
  "rcgen",
  "regex",
  "ring",

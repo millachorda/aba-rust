@@ -25,10 +25,22 @@ fn badge_follows_the_dashboard_order() {
     assert!(why.contains("quiet since 5 min ago"), "{why}");
     d.state.as_mut().unwrap().heartbeat = Some(now);
 
-    d.state.as_mut().unwrap().baits.get_mut("bait-0").unwrap().status = "missing".into();
+    d.state
+        .as_mut()
+        .unwrap()
+        .baits
+        .get_mut("bait-0")
+        .unwrap()
+        .status = "missing".into();
     assert_eq!(badge(&d, now).0, Badge::Attention);
     // A retired bait doesn't count either way.
-    d.state.as_mut().unwrap().baits.get_mut("bait-0").unwrap().status = "retired".into();
+    d.state
+        .as_mut()
+        .unwrap()
+        .baits
+        .get_mut("bait-0")
+        .unwrap()
+        .status = "retired".into();
     assert_eq!(badge(&d, now), (Badge::Protected, "8 baits armed.".into()));
 
     d.service = svcctl::State::Stopped;
@@ -138,7 +150,10 @@ fn demo_data_is_complete_and_made_up() {
     assert_eq!(d.alerts.len(), 3);
     let tiers: Vec<_> = d.alerts.iter().map(|a| a.tier.clone()).collect();
     assert_eq!(tiers, vec![TIER_CRITICAL, TIER_WARN, TIER_INFO]);
-    assert!(d.alerts.windows(2).all(|w| w[0].time > w[1].time), "newest first");
+    assert!(
+        d.alerts.windows(2).all(|w| w[0].time > w[1].time),
+        "newest first"
+    );
     assert_eq!(bait_counts(d.state.as_ref()), (9, 9));
 
     let l = demo(true, now);

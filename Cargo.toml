@@ -56,8 +56,6 @@ crc32fast = "1.5.6"
 crossterm = "0.29"
 # aba-app: the window (glow only: no wgpu, no Linux backends).
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
-# aba-app: the window's HWND, for the tray to show it again.
-raw-window-handle = "0.6"
 
 [build-dependencies]
 # aba-app.exe's icon (drawn in src/app/shield.rs).
