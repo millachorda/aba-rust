@@ -359,5 +359,9 @@ mod tests {
         assert_eq!(file_time(0), None);
         let t = file_time(116_444_736_000_000_000 + 10_000_000).unwrap();
         assert_eq!(t.timestamp(), 1);
+        // Garbage from an ETW payload: any value converts, none panics.
+        for ft in [1, i64::MAX] {
+            assert!(file_time(ft).is_some(), "{ft}");
+        }
     }
 }

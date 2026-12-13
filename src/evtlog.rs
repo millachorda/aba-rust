@@ -77,7 +77,10 @@ pub fn subscribe(channel: &str, query: &str, bookmark_xml: &str) -> Result<Subsc
         Err(_) if resume => {
             // Corrupt bookmark: start fresh rather than fail.
             resume = false;
-            s.last_bm.get_mut().unwrap().clear();
+            s.last_bm
+                .get_mut()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
             unsafe { EvtCreateBookmark(PCWSTR::null()) }
         }
         r => r,
@@ -162,7 +165,7 @@ impl Subscription {
                 if n > 0
                     && let Ok(x) = render(self.bookmark, EvtRenderBookmark.0)
                 {
-                    *self.last_bm.lock().unwrap() = x;
+                    *self.last_bm.lock().unwrap_or_else(|e| e.into_inner()) = x;
                 }
             }
             unsafe { ResetEvent(self.signal).ok() };
@@ -171,7 +174,10 @@ impl Subscription {
 
     /// Returns the current position, to persist and pass to `subscribe` later.
     pub fn bookmark_xml(&self) -> String {
-        self.last_bm.lock().unwrap().clone()
+        self.last_bm
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 
@@ -362,7 +368,7 @@ impl ObjectAccess {
 
 fn parse_num(s: &str) -> u64 {
     let s = s.trim();
-    if s.len() >= 2 && s[..2].eq_ignore_ascii_case("0x") {
+    if s.len() >= 2 && s.as_bytes()[..2].eq_ignore_ascii_case(b"0x") {
         return u64::from_str_radix(&s[2..], 16).unwrap_or(0);
     }
     s.parse().unwrap_or(0)
@@ -419,6 +425,7 @@ mod tests {
         assert_eq!(parse_num("0X1F"), 31);
         assert_eq!(parse_num(" 12 "), 12);
         assert_eq!(parse_num("junk"), 0);
+        assert_eq!(parse_num("a€"), 0, "a multi-byte character at byte 1");
     }
 
     /// Subscribes and cancels without writing anything: the Application log
