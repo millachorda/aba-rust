@@ -553,11 +553,13 @@ impl App {
         }
         let p = Pal::of(ui);
 
+        // The footer's sides line up with the page's (see `side` below).
+        let foot = ((ui.available_width() - 1200.0) / 2.0).clamp(24.0, 127.0) as i8;
         egui::Panel::bottom("statusbar")
             .frame(
                 Frame::new()
                     .fill(p.surface)
-                    .inner_margin(Margin::symmetric(24, 8)),
+                    .inner_margin(Margin::symmetric(foot, 8)),
             )
             .show(ui, |ui| {
                 // A line along the top only.
@@ -603,6 +605,8 @@ impl App {
             .frame(Frame::new().fill(p.bg).inner_margin(m))
             .show(ui, |ui| {
                 COMPACT.with(|c| c.set(short));
+                // A bar over the page, not beside it: both sides stay even.
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -617,10 +621,12 @@ impl App {
                             not_installed(ui);
                             return;
                         }
-                        if figures(ui, &d, now) {
-                            self.selected = app::waiting(&d).1.map(|a| a.id.clone());
+                        if let Some(open) = figures(ui, &d, now) {
+                            if open {
+                                self.selected = app::waiting(&d).1.map(|a| a.id.clone());
+                            }
+                            ui.add_space(gap());
                         }
-                        ui.add_space(gap());
                         let w = ui.available_width();
                         // With an alert's panel open the decoys are one line,
                         // too short to stand beside anything: one column.
@@ -700,8 +706,7 @@ impl App {
                 ui.vertical(|ui| {
                     ui.set_max_width(text_w);
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    // A short window: the name is in the title bar already.
-                    if !small {
+                    {
                         ui.label(
                             RichText::new("A BETTER ANTIVIRUS")
                                 .font(semibold(11.5))
@@ -790,21 +795,30 @@ impl App {
                 let mut review = false;
                 match rec {
                     Some(c) if n == 1 => {
+                        // On screen always "End it", then "Review": a right-to-left
+                        // row draws them the other way round.
+                        let rtl = ui.layout().main_dir() == egui::Direction::RightToLeft;
                         let label = format!("{} (recommended)", c.label);
-                        let clicked = button(ui, I_BLOCK, &label, true, &c.hint).clicked();
+                        let mut clicked = false;
+                        for review_first in [rtl, !rtl] {
+                            if review_first {
+                                review |= button(
+                                    ui,
+                                    I_DOC,
+                                    "Review this alert",
+                                    false,
+                                    "What happened, and every answer you can give",
+                                )
+                                .clicked();
+                            } else {
+                                clicked = button(ui, I_BLOCK, &label, true, &c.hint).clicked();
+                            }
+                        }
                         if clicked {
                             let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
                             let r = self.shared.run_aba(&args, true);
                             self.act(r, None);
                         }
-                        review |= button(
-                            ui,
-                            I_DOC,
-                            "Review this alert",
-                            false,
-                            "What happened, and every answer you can give",
-                        )
-                        .clicked();
                     }
                     _ => {
                         review |= button(
@@ -910,11 +924,9 @@ impl App {
                 self.picked |= self.selected.is_some();
                 if !self.picked {
                     ui.label(
-                        RichText::new(
-                            "Select an alert to see what happened and what A Better Antivirus did.",
-                        )
-                        .small()
-                        .color(p.dim),
+                        RichText::new("Select an alert to see what happened and what we did.")
+                            .small()
+                            .color(p.dim),
                     );
                 }
             }
@@ -1183,7 +1195,10 @@ impl App {
                 // Where the last answer (trusting it, or letting it run) sits.
                 let mut last_choice: Option<egui::Rect> = None;
                 // What happened, in one sentence, then what it means.
-                if !a.summary.is_empty() {
+                // Said already by the title and the program's line, unless
+                // it adds something ("run by Windows Script Host").
+                let exe = a.exe_name();
+                if !a.summary.is_empty() && (exe.is_empty() || !a.summary.starts_with(&exe)) {
                     ui.label(&a.summary);
                     ui.add_space(4.0);
                 }
@@ -1360,7 +1375,7 @@ impl App {
 /// did: what ABA did about it, near the top (never under the fade).
 fn did(ui: &mut Ui, a: &Alert, p: Pal) {
     if !a.actions.is_empty() {
-        section(ui, "What A Better Antivirus did");
+        section(ui, "What we did");
         // Done on one line ("Froze it  Killed it"); failures each on their own.
         ui.horizontal_wrapped(|ui| {
             for r in a.actions.iter().filter(|r| r.ok) {
@@ -1597,9 +1612,10 @@ fn not_installed(ui: &mut Ui) {
     });
 }
 
-/// figures: one line of chips under the hero (decoys, programs held, last
-/// check); true when the "on hold" one was clicked (it opens the alert).
-fn figures(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
+/// figures: one line of chips under the hero, only for what nothing else on
+/// the page says; None when there's none, else whether the "on hold" one
+/// was clicked (it opens the alert).
+fn figures(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> Option<bool> {
     let p = Pal::of(ui);
     let st = d.state.as_ref();
     let (healthy, total) = app::bait_counts(st);
@@ -1675,14 +1691,22 @@ fn figures(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
         },
     ];
     let opens = waiting && !d.limited;
-    // One alert waiting: the hero already says it's on hold.
-    let shown = app::waiting(d).0 != 1;
-    // The decoys card says they're all in place; a chip only when not.
+    // Only what the cards and the hero don't say already: decoys not all in
+    // place, programs held that the hero isn't about (one waiting alert is),
+    // and isolation. (When the service last checked in is in Health.)
+    let show = [
+        !baits_ok,
+        stopped > 0 && app::waiting(d).0 != 1,
+        iso.is_some(),
+    ];
+    if !show.contains(&true) {
+        return None;
+    }
     let mut open = false;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         for (i, (ico, c, text, tip)) in items.iter().enumerate() {
-            if (i == 1 && !shown) || (i == 0 && baits_ok) {
+            if !show[i] {
                 continue;
             }
             let r = Frame::new()
@@ -1706,7 +1730,7 @@ fn figures(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
             open |= r.clicked();
         }
     });
-    open
+    Some(open)
 }
 
 /// The decoys card: every decoy file ABA watches, by name (a count only
@@ -1745,21 +1769,6 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
     }
     live.sort_by(|a, b| a.name.cmp(&b.name));
     let named = live.iter().all(|b| !b.name.is_empty());
-    if short {
-        let (healthy, total) = app::bait_counts(Some(st));
-        let line = if healthy == total {
-            "All in place".to_string()
-        } else {
-            format!("{healthy} of {total} in place")
-        };
-        ui.horizontal(|ui| {
-            card_head(ui, I_BAIT, "Decoys");
-            chip(ui, &total.to_string(), p.dim);
-            ui.add_space(6.0);
-            ui.label(RichText::new(line).color(p.dim));
-        });
-        return;
-    }
     // Decoys a waiting alert opened stand out.
     let hit: Vec<(&str, Color32)> = d
         .alerts
@@ -1767,9 +1776,46 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
         .filter(|a| a.status == "open")
         .flat_map(|a| a.baits.iter().map(|h| (h.name.as_str(), p.tier(&a.tier))))
         .collect();
+    if short {
+        let (healthy, total) = app::bait_counts(Some(st));
+        let opened = live
+            .iter()
+            .filter(|b| hit.iter().any(|h| h.0 == b.name))
+            .count();
+        let line = match (healthy == total, opened) {
+            (true, 0) => "All in place".to_string(),
+            (true, _) => format!("{total} in place"),
+            (false, _) => format!("{healthy} of {total} in place"),
+        };
+        ui.horizontal(|ui| {
+            card_head(ui, I_BAIT, "Decoys");
+            chip(ui, &total.to_string(), p.dim);
+            ui.add_space(6.0);
+            ui.label(RichText::new(line).color(p.dim));
+            if opened > 0 {
+                ui.label(RichText::new("·").color(p.dim));
+                ui.label(RichText::new(format!("{opened} opened")).color(hit[0].1));
+            }
+        });
+        return;
+    }
     {
         let hidden = |ui: &mut Ui| {
-            chip(ui, "Names hidden (needs administrator)", p.dim)
+            let mut job = egui::text::LayoutJob::default();
+            let mut f = egui::TextFormat::simple(icon_font(10.5), p.dim);
+            f.valign = egui::Align::Center;
+            job.append(I_LOCK, 0.0, f);
+            let mut f = egui::TextFormat::simple(FontId::proportional(DECOY_TEXT), p.text);
+            f.valign = egui::Align::Center;
+            job.append("Names hidden (needs administrator)", 6.0, f);
+            Frame::new()
+                .stroke(Stroke::new(1.0, p.border))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::symmetric(8, 3))
+                .show(ui, |ui| {
+                    ui.add(egui::Label::new(job).selectable(false));
+                })
+                .response
                 .on_hover_text("Shown after restarting as administrator");
         };
         ui.horizontal(|ui| {
@@ -2009,6 +2055,18 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
                 ui.label(RichText::new(text).color(if auto { p.good } else { p.dim }));
             });
         });
+        // When the service last reported in: the card's last line.
+        let seen = d.state.as_ref().and_then(|s| s.heartbeat).map_or(
+            "Service hasn't checked in yet".to_string(),
+            |t| {
+                format!(
+                    "Service checked in: {}",
+                    app::ago(t, Local::now()).to_lowercase()
+                )
+            },
+        );
+        ui.label(RichText::new(seen).small().color(p.dim))
+            .on_hover_text("When ABA's service last reported in.");
         pad_to(ui, extra)
     })
     .inner

@@ -122,7 +122,7 @@ pub fn badge(d: &StatusData, now: DateTime<Local>) -> (Badge, String) {
                     (false, true) => "We cut a program's internet. ",
                     (false, false) => "",
                 };
-                format!("{held}Only an administrator can see which one.")
+                format!("{held}Restart with administrator rights to see which one.")
             }
         };
         return (Badge::Review { critical }, why);
