@@ -21,9 +21,9 @@ fn installed_apps_uninstall_is_a_real_command() {
     const EXE: &str = r"C:\Program Files\File Access Monitor\aba.exe";
     for quiet in [false, true] {
         let line = crate::install::uninstall_command(EXE, quiet);
-        let rest = line
-            .strip_prefix(&format!("\"{EXE}\""))
-            .unwrap_or_else(|| panic!("{line}: the program must come first, in quotes (its folder has spaces)"));
+        let rest = line.strip_prefix(&format!("\"{EXE}\"")).unwrap_or_else(|| {
+            panic!("{line}: the program must come first, in quotes (its folder has spaces)")
+        });
         let words: Vec<&str> = rest.split_whitespace().collect();
         let m = parse(&words);
         let (name, sm) = m.subcommand().expect("a subcommand");

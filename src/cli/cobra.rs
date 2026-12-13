@@ -15,7 +15,6 @@
 //! - Flags carry their pflag type as clap's value name (`bool`, `string`,
 //!   `int`, `strings`) and pflag's default as clap's default.
 
-
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::parser::ValueSource;
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -250,8 +249,7 @@ pub(super) fn parse_int(s: &str) -> Result<i64, &'static str> {
     };
     // Underscores only between digits, and only with a base prefix.
     let digits = if prefixed {
-        if digits.starts_with('_') && radix != 8 || digits.ends_with('_') || digits.contains("__")
-        {
+        if digits.starts_with('_') && radix != 8 || digits.ends_with('_') || digits.contains("__") {
             return Err(SYNTAX);
         }
         digits.replace('_', "")
@@ -360,9 +358,9 @@ pub(super) fn parse(
             )),
             Rule::Exact(k) if n != k => Some(format!("accepts {k} arg(s), received {n}")),
             Rule::Max(k) if n > k => Some(format!("accepts at most {k} arg(s), received {n}")),
-            Rule::Min(k) if n < k => Some(format!(
-                "requires at least {k} arg(s), only received {n}"
-            )),
+            Rule::Min(k) if n < k => {
+                Some(format!("requires at least {k} arg(s), only received {n}"))
+            }
             _ => None,
         };
         if let Some(b) = bad {
@@ -486,16 +484,15 @@ fn clap_error(root: &Command, e: &clap::Error, argv: &[String]) -> String {
 
 /// `unknown command "x" for "aba"`, with cobra's suggestions.
 fn unknown_command(root: &Command, typed: &str) -> String {
-    let mut s = format!(
-        "unknown command {typed:?} for {:?}",
-        root.get_name()
-    );
+    let mut s = format!("unknown command {typed:?} for {:?}", root.get_name());
     let sugg: Vec<&str> = root
         .get_subcommands()
         .filter(|c| available(c))
         .filter(|c| {
             levenshtein(&typed.to_lowercase(), &c.get_name().to_lowercase()) <= 2
-                || c.get_name().to_lowercase().starts_with(&typed.to_lowercase())
+                || c.get_name()
+                    .to_lowercase()
+                    .starts_with(&typed.to_lowercase())
         })
         .map(|c| c.get_name())
         .collect();
@@ -743,10 +740,14 @@ fn unquote_usage(usage: &str, ty: &str) -> (String, String) {
     (name.to_string(), usage.to_string())
 }
 
-/// Every command path below root, with its own flags' long names, for tests.
+/// One flag as the tests see it: long name, shorthand, usage, default.
 #[cfg(test)]
-pub(super) fn table(root: &Command) -> std::collections::HashMap<String, Vec<String>> {
-    fn walk(c: &Command, prefix: &str, out: &mut std::collections::HashMap<String, Vec<String>>) {
+pub(super) type FlagInfo = (String, Option<char>, String, String);
+
+/// Every command path ("aba bait show") with its own flags, for tests.
+#[cfg(test)]
+pub(super) fn table(root: &Command) -> std::collections::HashMap<String, Vec<FlagInfo>> {
+    fn walk(c: &Command, prefix: &str, out: &mut std::collections::HashMap<String, Vec<FlagInfo>>) {
         let p = if prefix.is_empty() {
             c.get_name().to_string()
         } else {
@@ -755,7 +756,18 @@ pub(super) fn table(root: &Command) -> std::collections::HashMap<String, Vec<Str
         let flags = c
             .get_arguments()
             .filter(|a| !a.is_positional())
-            .filter_map(|a| a.get_long().map(str::to_string))
+            .filter_map(|a| {
+                Some((
+                    a.get_long()?.to_string(),
+                    a.get_short(),
+                    a.get_help().map(|h| h.to_string()).unwrap_or_default(),
+                    a.get_default_values()
+                        .iter()
+                        .map(|v| v.to_string_lossy().into_owned())
+                        .collect::<Vec<_>>()
+                        .join(","),
+                ))
+            })
             .collect();
         out.insert(p.clone(), flags);
         for s in c.get_subcommands() {

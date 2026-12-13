@@ -34,8 +34,11 @@ pub(super) fn commands() -> Vec<Command> {
         test_cmd(),
         doctor_cmd(),
         learn_cmd(),
-        cmd("trust <alert-id>", "It's yours: undo everything, stop alerting about it")
-            .rule(Rule::Exact(1)),
+        cmd(
+            "trust <alert-id>",
+            "It's yours: undo everything, stop alerting about it",
+        )
+        .rule(Rule::Exact(1)),
         cmd("kill <alert-id>", "It's malware: end what an alert froze").rule(Rule::Exact(1)),
         cmd("resume <alert-id>", "Let it run again, without trusting it")
             .rule(Rule::Exact(1))
@@ -92,7 +95,10 @@ pub(super) fn run(name: &str, m: &ArgMatches) -> Option<anyhow::Result<()>> {
         "learn" => run_learn(cobra::boolean(m, "stop"), cobra::int(m, "extend")),
         "trust" => run_trust(&first),
         "kill" => require_admin().and_then(|_| {
-            println!("{}", ui::DIM.render("Saving the evidence before ending it…"));
+            println!(
+                "{}",
+                ui::DIM.render("Saving the evidence before ending it…")
+            );
             let (rep, err) = respond::kill(&first);
             print_report(&rep);
             err
@@ -212,10 +218,7 @@ fn run_resume(id: &str, mut ignore: bool) -> anyhow::Result<()> {
     let (rule, why) = trust::rule(&a);
     if !why.is_empty() {
         if ignore {
-            println!(
-                "{}",
-                ui::DIM.render(&format!("Not adding a rule: {why}."))
-            );
+            println!("{}", ui::DIM.render(&format!("Not adding a rule: {why}.")));
         }
         return Ok(());
     }
@@ -420,14 +423,7 @@ pub(super) fn run_test() -> anyhow::Result<()> {
 
     let mut reader = testreader_windows::start_test_reader(&b, &target)?;
     let res = watch_test(&mut reader);
-    reader.close();
-    for _ in 0..20 {
-        // the file can linger for a moment after the process ends
-        if std::fs::metadata(&reader.path).is_err() || std::fs::remove_file(&reader.path).is_ok() {
-            break;
-        }
-        sleep_ms(250);
-    }
+    reader.close_and_remove();
     res
 }
 
@@ -584,11 +580,7 @@ struct Suggestion {
 fn learn_cmd() -> Command {
     cmd("learn", "Trust several of your apps at once")
         .bool_flag("stop", None, "end learning mode now", false)
-        .int_flag(
-            "extend",
-            "extend (or restart) learning mode by N days",
-            0,
-        )
+        .int_flag("extend", "extend (or restart) learning mode by N days", 0)
 }
 
 fn run_learn(stop: bool, extend: i64) -> anyhow::Result<()> {
@@ -680,7 +672,7 @@ fn run_learn(stop: bool, extend: i64) -> anyhow::Result<()> {
             sugg.push(s);
         }
     }
-    sugg.sort_by(|a, b| b.count.cmp(&a.count));
+    sugg.sort_by_key(|s| std::cmp::Reverse(s.count));
 
     println!("{}", ui::banner("learn"));
     println!();
@@ -997,10 +989,7 @@ fn bait_show(id: &str) -> anyhow::Result<()> {
         if !f.text.is_empty() {
             println!("{}", f.text.replace("\r\n", "\n"));
         } else {
-            println!(
-                "{}",
-                ui::DIM.render(&format!("(binary, {} bytes)", f.size))
-            );
+            println!("{}", ui::DIM.render(&format!("(binary, {} bytes)", f.size)));
         }
     }
     Ok(())
@@ -1172,10 +1161,7 @@ fn run_notify(args: &[String], demo: bool) -> anyhow::Result<()> {
             "From now on suspicious programs get the full response, not just critical ones."
                 .to_string();
         if env.trusted > 0 {
-            body += &format!(
-                " {} program(s) you trusted stay allowed.",
-                env.trusted
-            );
+            body += &format!(" {} program(s) you trusted stay allowed.", env.trusted);
         }
         body += " Caught something of yours? Click \"It's mine\" on the alert.";
         notify::toast("ABA: learning mode is over", &body);
@@ -1190,10 +1176,7 @@ fn run_notify(args: &[String], demo: bool) -> anyhow::Result<()> {
     {
         let mut title = format!("ABA: what {} had already opened", a.exe_name());
         if ap.sent == alerts::SENT_NOTHING {
-            title = format!(
-                "ABA: {} was stopped before it sent anything",
-                a.exe_name()
-            );
+            title = format!("ABA: {} was stopped before it sent anything", a.exe_name());
         }
         notify::toast(&title, &ap.headline);
         notify::show_autopsy(&a);

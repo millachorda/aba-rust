@@ -23,6 +23,12 @@ mod windowcheck_windows;
 
 #[cfg(feature = "preview")]
 mod preview;
+
+/// root.go's functions under the path the preview uses (`super::root::…`).
+#[cfg(feature = "preview")]
+mod root {
+    pub(in crate::cli) use super::{new_root, render_welcome, root_help};
+}
 #[cfg(feature = "preview")]
 pub use preview::{Screen, previews};
 
@@ -83,8 +89,7 @@ pub fn execute() -> i32 {
         ui::fail(&e);
         code = 1;
     }
-    if elevate_windows::should_pause() && !(elevate::NO_PAUSE.load(Ordering::SeqCst) && code == 0)
-    {
+    if elevate_windows::should_pause() && !(elevate::NO_PAUSE.load(Ordering::SeqCst) && code == 0) {
         elevate::pause();
     }
     code
@@ -215,12 +220,10 @@ pub(super) fn new_root() -> Command {
         root = root.subcommand(c);
     }
     // cobra's own `help [command]`.
-    root.subcommand(
-        cobra::cmd("help [command]", "Help about any command").long(
-            "Help provides help for any command in the application.\n\
+    root.subcommand(cobra::cmd("help [command]", "Help about any command").long(
+        "Help provides help for any command in the application.\n\
              Simply type aba help [path to command] for full details.",
-        ),
-    )
+    ))
 }
 
 use cobra::CmdExt;
@@ -234,16 +237,20 @@ fn commands() -> Vec<Command> {
             "print once instead of a live view",
             false,
         ),
-        cobra::cmd("service", "").hidden().rule(cobra::Rule::NotRunnable).sub(
-            cobra::cmd("run", "").bool_flag(
+        cobra::cmd("service", "")
+            .hidden()
+            .rule(cobra::Rule::NotRunnable)
+            .sub(cobra::cmd("run", "").bool_flag(
                 "console",
                 None,
                 "run in the foreground (debugging)",
                 false,
-            ),
-        ),
+            )),
     ]
 }
+
+/// A file's `run`: None if the command isn't one of its own.
+type RunFn = fn(&str, &ArgMatches) -> Option<anyhow::Result<()>>;
 
 /// Runs what the command line asked for (root's matches).
 fn run(m: &ArgMatches) -> anyhow::Result<()> {
@@ -253,7 +260,7 @@ fn run(m: &ArgMatches) -> anyhow::Result<()> {
             _ => ui::run_dashboard(false),
         };
     };
-    let runs: [fn(&str, &ArgMatches) -> Option<anyhow::Result<()>>; 10] = [
+    let runs: [RunFn; 10] = [
         run_root_cmds,
         commands::run,
         install::run,

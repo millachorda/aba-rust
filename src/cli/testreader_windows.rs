@@ -2,7 +2,6 @@
 
 /// The running fake stealer (Go: testReader).
 pub(super) struct TestReader {
-    pub(super) path: String,
     pub(super) pid: u32,
     /// how it was started
     pub(super) r#as: String,
@@ -11,6 +10,9 @@ pub(super) struct TestReader {
 impl TestReader {
     /// Ends the fake stealer (if it's still there) and deletes its file.
     pub(super) fn close(&mut self) {}
+
+    /// close, then delete the file (it can linger for a moment).
+    pub(super) fn close_and_remove(&mut self) {}
 }
 
 /// Writes a copy of this program (self_) into Temp and starts it as

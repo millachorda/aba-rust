@@ -127,7 +127,11 @@ fn run_update(check: bool, yes: bool) -> anyhow::Result<()> {
                 let log = logx::Logger::new(&paths::log_file(), false);
                 let e = exe.lock().unwrap().clone();
                 update::apply(&e, Some(&|a| log.printf(a)))?;
-                log.printf(format_args!("update: {} -> {} (aba update)", version(), tag));
+                log.printf(format_args!(
+                    "update: {} -> {} (aba update)",
+                    version(),
+                    tag
+                ));
                 record_updated(version(), &tag);
                 Ok(String::new())
             }),
@@ -136,11 +140,7 @@ fn run_update(check: bool, yes: bool) -> anyhow::Result<()> {
     ];
     println!();
     ui::run_steps("Updating A Better Antivirus", steps)?;
-    println!(
-        "\n{} Updated to {}.",
-        ui::GOOD.render(ui::ICON_OK),
-        rel.tag
-    );
+    println!("\n{} Updated to {}.", ui::GOOD.render(ui::ICON_OK), rel.tag);
     auto_line(cfg.as_ref());
     Ok(())
 }

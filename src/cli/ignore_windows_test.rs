@@ -7,13 +7,27 @@ use super::commands::tricks_rule_problem;
 #[test]
 fn allow_tricks_needs_a_pinned_program() {
     for (pattern, signer, tricks, ok) in [
-        (r"C:\Users\bob\AppData\Local\Programs\SyncTool\sync.exe", "", true, false),
+        (
+            r"C:\Users\bob\AppData\Local\Programs\SyncTool\sync.exe",
+            "",
+            true,
+            false,
+        ),
         (r"**\sync.exe", "", true, false),
-        (r"C:\Users\bob\AppData\Local\Programs\SyncTool\sync.exe", "Sync Tool", true, true),
+        (
+            r"C:\Users\bob\AppData\Local\Programs\SyncTool\sync.exe",
+            "Sync Tool",
+            true,
+            true,
+        ),
         (r"C:\Program Files\Backup\agent.exe", "", true, true),
         (r"C:\Users\bob\tools\mytool.exe", "", false, true), // an ordinary rule: as before
     ] {
         let why = tricks_rule_problem(pattern, signer, tricks);
-        assert_eq!(why.is_empty(), ok, "{pattern} signer={signer:?} tricks={tricks}: {why:?}");
+        assert_eq!(
+            why.is_empty(),
+            ok,
+            "{pattern} signer={signer:?} tricks={tricks}: {why:?}"
+        );
     }
 }
