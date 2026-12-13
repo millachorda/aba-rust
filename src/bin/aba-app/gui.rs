@@ -357,6 +357,16 @@ fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R
     card_m(ui, if compact() { 16 } else { 20 }, add)
 }
 
+/// card_tall: a card at least min_h tall (side-by-side cards match, and the
+/// last row reaches the bottom of the window).
+fn card_tall<R>(ui: &mut Ui, min_h: f32, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    let m: i8 = if compact() { 16 } else { 20 };
+    card_m(ui, m, |ui| {
+        ui.set_min_height(min_h - 2.0 * f32::from(m) - 2.0);
+        add(ui)
+    })
+}
+
 fn card_m<R>(ui: &mut Ui, m: i8, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
     let p = Pal::of(ui);
     Frame::new()
@@ -495,7 +505,10 @@ impl App {
         let (b, why) = app::badge(&d, now);
         let hidden = self.shared.hidden.load(Ordering::SeqCst);
         let pulsing = d.at.is_some()
-            && matches!(b, Badge::Attention | Badge::NotRunning | Badge::Review { .. });
+            && matches!(
+                b,
+                Badge::Attention | Badge::NotRunning | Badge::Review { .. }
+            );
         if !hidden {
             // Redraw with each 2 s refresh, never continuously; only the
             // attention pulse animates, and only while the window is open.
@@ -511,10 +524,15 @@ impl App {
             .frame(
                 Frame::new()
                     .fill(p.surface)
-                    .stroke(Stroke::new(1.0, p.border))
                     .inner_margin(Margin::symmetric(24, 8)),
             )
-            .show(ui, |ui| self.status_bar(ui, &d, b));
+            .show(ui, |ui| {
+                // A line along the top only.
+                let r = ui.clip_rect();
+                ui.painter()
+                    .hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, p.border));
+                self.status_bar(ui, &d, b)
+            });
 
         let selected = self
             .selected
@@ -527,13 +545,19 @@ impl App {
                 .default_size(400.0)
                 .min_size(340.0)
                 .max_size(560.0)
-                .frame(
-                    Frame::new()
-                        .fill(p.surface)
-                        .stroke(Stroke::new(1.0, p.border))
-                        .inner_margin(Margin::same(24)),
-                )
-                .show(ui, |ui| self.detail(ui, &a, now));
+                .frame(Frame::new().fill(p.surface).inner_margin(Margin {
+                    left: 24,
+                    right: 24,
+                    top: 36,
+                    bottom: 24,
+                }))
+                .show(ui, |ui| {
+                    // A line along the left only.
+                    let r = ui.clip_rect();
+                    ui.painter()
+                        .vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0, p.border));
+                    self.detail(ui, &a, now)
+                });
         }
 
         egui::CentralPanel::default()
@@ -557,6 +581,8 @@ impl App {
                         tiles(ui, &d);
                         ui.add_space(gap());
                         let w = ui.available_width();
+                        // What's left of the window: both cards reach its bottom.
+                        let fill = ui.available_height();
                         if w >= 760.0 {
                             let left = (w - gap()) * 0.62;
                             ui.horizontal_top(|ui| {
@@ -564,18 +590,18 @@ impl App {
                                 ui.allocate_ui_with_layout(
                                     vec2(left, 0.0),
                                     Layout::top_down(egui::Align::Min),
-                                    |ui| self.alerts(ui, &d, now),
+                                    |ui| self.alerts(ui, &d, now, fill),
                                 );
                                 ui.allocate_ui_with_layout(
                                     vec2(ui.available_width(), 0.0),
                                     Layout::top_down(egui::Align::Min),
-                                    |ui| health(ui, &d),
+                                    |ui| health(ui, &d, fill),
                                 );
                             });
                         } else {
-                            self.alerts(ui, &d, now);
+                            self.alerts(ui, &d, now, 0.0);
                             ui.add_space(gap());
-                            health(ui, &d);
+                            health(ui, &d, 0.0);
                         }
                     });
             });
@@ -675,8 +701,7 @@ impl App {
                         self.act(r, None);
                     }
                 } else if let (_, Some(a)) = app::waiting(d)
-                    && button(ui, I_WARN, "Review now", true, "Open the alert and decide")
-                        .clicked()
+                    && button(ui, I_WARN, "Review now", true, "Open the alert and decide").clicked()
                 {
                     self.selected = Some(a.id.clone());
                     ui.ctx().request_repaint();
@@ -728,9 +753,9 @@ impl App {
         }
     }
 
-    fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
+    fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>, min_h: f32) {
         let p = Pal::of(ui);
-        card(ui, |ui| {
+        card_tall(ui, min_h, |ui| {
             ui.horizontal(|ui| {
                 card_title(ui, "Recent alerts");
                 let n = if d.limited {
@@ -807,10 +832,8 @@ impl App {
         hang(
             ui,
             icon(I_INFO, 13.0, p.dim),
-            RichText::new(
-                "For your safety, only an administrator can see which program did this.",
-            )
-            .color(p.dim),
+            RichText::new("For your safety, only an administrator can see which program did this.")
+                .color(p.dim),
         );
         ui.add_space(4.0);
         if button(
@@ -946,25 +969,43 @@ impl App {
         ui.label(
             RichText::new(format!("{when}  ·  alert {}", alerts::short_id(&a.id))).color(p.dim),
         );
-        ui.add_space(8.0);
-        if button(
-            ui,
-            I_DOC,
-            "Open the full report",
-            true,
-            "What it took, where it sent it and what to do, in your browser",
-        )
-        .clicked()
-        {
-            let r = self
-                .shared
-                .run_aba(&["report", alerts::short_id(&a.id)], false);
-            self.act(r, None);
-        }
-        ui.add_space(8.0);
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
-            .show(ui, |ui| detail_body(ui, a, p, tc));
+            .show(ui, |ui| {
+                for line in app::reassurance(a) {
+                    hang(ui, icon(I_CHECK, 13.0, p.good), RichText::new(line));
+                }
+                let choices = app::choices(a);
+                if !choices.is_empty() {
+                    section(ui, "What to do");
+                    for c in &choices {
+                        let ico = if c.primary { I_BLOCK } else { I_CHECK };
+                        if button(ui, ico, c.label, c.primary, &c.hint).clicked() {
+                            let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
+                            let r = self.shared.run_aba(&args, true);
+                            self.act(r, None);
+                        }
+                        ui.label(RichText::new(&c.hint).small().color(p.dim));
+                        ui.add_space(2.0);
+                    }
+                }
+                ui.add_space(4.0);
+                if button(
+                    ui,
+                    I_DOC,
+                    "Open the full report",
+                    choices.is_empty(),
+                    "What it took, where it sent it and what to do, in your browser",
+                )
+                .clicked()
+                {
+                    let r = self
+                        .shared
+                        .run_aba(&["report", alerts::short_id(&a.id)], false);
+                    self.act(r, None);
+                }
+                detail_body(ui, a, p, tc);
+            });
     }
 
     fn status_bar(&mut self, ui: &mut Ui, d: &StatusData, b: Badge) {
@@ -996,26 +1037,42 @@ impl App {
                     } else {
                         "Updates every 2 seconds."
                     };
-                    ui.label(icon(I_UPDATE, 12.0, p.dim));
+                    let ico = if self.shared.demo { I_INFO } else { I_UPDATE };
+                    ui.label(icon(ico, 12.0, p.dim));
                     ui.label(RichText::new(text).small().color(p.dim));
                 }
             }
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                if b != Badge::NotInstalled {
-                    let r = ui
-                        .add(
-                            egui::Button::new(RichText::new("Uninstall…").small().color(p.dim))
-                                .frame(false),
-                        )
-                        .on_hover_text(
-                            "Removes ABA from this PC. It asks before removing anything.",
-                        );
-                    focus_ring(ui, &r, 4);
-                    if r.clicked() {
-                        let r = self.shared.run_aba(&["uninstall"], true);
-                        self.act(r, None);
-                    }
-                }
+                // The overflow menu: about, and uninstall (rare, so out of the way).
+                let ver = d
+                    .state
+                    .as_ref()
+                    .map(|s| s.service_version.as_str())
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or("version unknown")
+                    .to_string();
+                let r = ui
+                    .menu_button(icon(I_MORE, 14.0, p.dim), |ui| {
+                        ui.label(RichText::new("A Better Antivirus").font(semibold(14.0)));
+                        ui.label(RichText::new(&ver).small().color(p.dim));
+                        ui.separator();
+                        if b != Badge::NotInstalled
+                            && ui
+                                .button("Uninstall…")
+                                .on_hover_text(
+                                    "Removes ABA from this PC. It asks before removing anything.",
+                                )
+                                .clicked()
+                        {
+                            let r = self.shared.run_aba(&["uninstall"], true);
+                            self.act(r, None);
+                            ui.close();
+                        }
+                    })
+                    .response
+                    .on_hover_text("More: version, uninstall");
+                focus_ring(ui, &r, 4);
+                ui.label(RichText::new(&ver).small().color(p.dim));
             });
         });
         if let Some(args) = retry {
@@ -1043,33 +1100,6 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
             "Noted quietly: it looks legitimate, so ABA didn't interrupt you.",
         );
     }
-    if let Some(pr) = &a.process {
-        section(ui, "Program");
-        {
-            {
-                // Key on the left in a fixed column, the value wrapping beside it.
-                let mut row = |k: &str, v: String| {
-                    ui.horizontal_top(|ui| {
-                        ui.allocate_ui(vec2(76.0, 0.0), |ui| {
-                            ui.set_min_width(76.0);
-                            ui.label(RichText::new(k).color(p.dim));
-                        });
-                        ui.add(egui::Label::new(v).wrap());
-                    });
-                };
-                row("Name", format!("{} (pid {})", a.exe_name(), pr.pid));
-                if !pr.image.is_empty() {
-                    row("Path", pr.image.clone());
-                }
-                row("Signature", pr.signature.to_string());
-                if let Some(par) = pr.parents.first()
-                    && !par.exited
-                {
-                    row("Started by", par.image.clone());
-                }
-            }
-        }
-    }
     if !a.baits.is_empty() {
         section(ui, "Decoys opened");
         for h in &a.baits {
@@ -1078,7 +1108,7 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
                 ui.label(RichText::new(&h.name).font(semibold(14.5)));
                 ui.label(RichText::new(&h.access).small().color(p.dim));
             });
-            ui.add(egui::Label::new(RichText::new(&h.path).small().color(p.dim)).wrap());
+            path_label(ui, &h.path, true);
         }
     }
     if !a.actions.is_empty() {
@@ -1100,7 +1130,7 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
         }
         if a.latency_ms > 0 {
             ui.label(
-                RichText::new(format!("{} ms after it opened the bait", a.latency_ms))
+                RichText::new(format!("{} ms after it opened the decoy", a.latency_ms))
                     .small()
                     .color(p.dim),
             );
@@ -1112,6 +1142,59 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
             hang(ui, RichText::new("•").color(tc), RichText::new(r));
         }
     }
+    if let Some(pr) = &a.process {
+        ui.add_space(8.0);
+        egui::CollapsingHeader::new(
+            RichText::new("Technical details")
+                .font(semibold(13.0))
+                .color(p.dim),
+        )
+        .id_salt(("tech", &a.id))
+        .default_open(false)
+        .show(ui, |ui| {
+            let row = |ui: &mut Ui, k: &str, v: &str, path: bool| {
+                ui.horizontal_top(|ui| {
+                    ui.allocate_ui(vec2(76.0, 0.0), |ui| {
+                        ui.set_min_width(76.0);
+                        ui.label(RichText::new(k).color(p.dim));
+                    });
+                    if path {
+                        path_label(ui, v, false);
+                    } else {
+                        ui.add(egui::Label::new(v).wrap());
+                    }
+                });
+            };
+            row(ui, "Program", &a.exe_name(), false);
+            row(ui, "Process ID", &pr.pid.to_string(), false);
+            if !pr.image.is_empty() {
+                row(ui, "Path", &pr.image, true);
+            }
+            row(ui, "Signature", &pr.signature.to_string(), false);
+            if let Some(par) = pr.parents.first()
+                && !par.exited
+            {
+                row(ui, "Started by", &par.image, true);
+            }
+        });
+    }
+}
+
+/// path_label shows a path that wraps only after a `\`, never inside a name;
+/// small paths are dimmed.
+fn path_label(ui: &mut Ui, path: &str, small: bool) {
+    let dim = Pal::of(ui).dim;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for part in path.split_inclusive('\\') {
+            let t = if small {
+                RichText::new(part).small().color(dim)
+            } else {
+                RichText::new(part)
+            };
+            ui.add(egui::Label::new(t).extend());
+        }
+    });
 }
 
 /// hang: a mark and text that wraps beside it, not under it.
@@ -1262,10 +1345,13 @@ fn tiles(ui: &mut Ui, d: &StatusData) {
 }
 
 /// The health card: each check the service reports, and updates.
-fn health(ui: &mut Ui, d: &StatusData) {
+fn health(ui: &mut Ui, d: &StatusData, min_h: f32) {
     let p = Pal::of(ui);
-    card(ui, |ui| {
-        card_title(ui, "Health");
+    card_tall(ui, min_h, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(icon(I_GEAR, 15.0, p.dim));
+            card_title(ui, "Health");
+        });
         ui.add_space(4.0);
         let running = d.service == svcctl::State::Running;
         let mut rows: Vec<(bool, String, String)> =
@@ -1280,42 +1366,44 @@ fn health(ui: &mut Ui, d: &StatusData) {
                 rows.push((h.ok, h.name.clone(), h.detail.clone()));
             }
         }
-        for (ok, name, detail) in rows {
-            let mark = icon(
-                if ok { I_CHECK } else { I_CROSS },
-                14.0,
-                if ok { p.good } else { p.bad },
-            );
-            if compact() {
-                // One line each: the name, then what it says, dimmed.
-                let mut t = egui::text::LayoutJob::default();
-                t.append(&name, 0.0, egui::TextFormat::simple(semibold(14.0), p.text));
-                if !detail.is_empty() {
-                    t.append(
-                        &format!("  ·  {detail}"),
-                        0.0,
-                        egui::TextFormat::simple(egui::FontId::proportional(12.5), p.dim),
-                    );
-                }
-                ui.horizontal(|ui| {
-                    ui.label(mark);
-                    ui.add(egui::Label::new(t).truncate());
-                });
-                continue;
-            }
-            ui.horizontal(|ui| {
-                ui.label(mark);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.label(RichText::new(name).font(semibold(14.0)));
+        let bad = rows.iter().filter(|r| !r.0).count();
+        let (ico, c, head) = if bad == 0 {
+            (I_CHECK, p.good, format!("All {} parts working", rows.len()))
+        } else {
+            (
+                I_WARN,
+                p.warn,
+                format!("{bad} of {} parts need attention", rows.len()),
+            )
+        };
+        let mut job = egui::text::LayoutJob::default();
+        job.append(ico, 0.0, egui::TextFormat::simple(icon_font(14.0), c));
+        job.append(&head, 8.0, egui::TextFormat::simple(semibold(14.5), p.text));
+        egui::CollapsingHeader::new(job)
+            // Open by itself when something's wrong (a new id, so it reopens).
+            .id_salt(("health", bad > 0))
+            .default_open(bad > 0)
+            .show(ui, |ui| {
+                for (ok, name, detail) in rows {
+                    let mut t = egui::text::LayoutJob::default();
+                    t.append(&name, 0.0, egui::TextFormat::simple(semibold(14.0), p.text));
                     if !detail.is_empty() {
-                        ui.add(
-                            egui::Label::new(RichText::new(detail).size(12.5).color(p.dim)).wrap(),
+                        t.append(
+                            &format!("  ·  {detail}"),
+                            0.0,
+                            egui::TextFormat::simple(FontId::proportional(12.5), p.dim),
                         );
                     }
-                });
+                    ui.horizontal(|ui| {
+                        ui.label(icon(
+                            if ok { I_CHECK } else { I_CROSS },
+                            13.0,
+                            if ok { p.good } else { p.bad },
+                        ));
+                        ui.add(egui::Label::new(t).truncate());
+                    });
+                }
             });
-        }
         ui.add_space(4.0);
         ui.separator();
         let auto = d.cfg.as_ref().is_some_and(|c| c.auto_update);
