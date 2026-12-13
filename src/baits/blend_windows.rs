@@ -62,7 +62,8 @@ pub(crate) fn set_times(
 
 fn from_filetime(ft: FILETIME) -> DateTime<Local> {
     let t = ((ft.dwHighDateTime as i64) << 32 | ft.dwLowDateTime as i64) - 116_444_736_000_000_000;
-    DateTime::from_timestamp_nanos(t * 100).with_timezone(&Local)
+    // Saturating: a FILETIME before 1677 or after 2262 doesn't fit in i64 nanoseconds.
+    DateTime::from_timestamp_nanos(t.saturating_mul(100)).with_timezone(&Local)
 }
 
 /// A file's creation and last-write times, from its directory entry (the file
@@ -162,4 +163,26 @@ pub(crate) fn indexed_like_folder(path: &str) {
 /// program doesn't have, and owned_by hands the file to you afterwards.
 pub(crate) fn as_owner<T>(_path: &str, f: impl FnOnce() -> T) -> anyhow::Result<T> {
     Ok(f())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn from_filetime_extremes() {
+        // A file can carry any FILETIME; none may panic (Go wraps).
+        for (hi, lo) in [
+            (0, 0),
+            (0, 1),
+            (u32::MAX, u32::MAX),
+            (0x7FFF_FFFF, u32::MAX),
+        ] {
+            let t = from_filetime(FILETIME {
+                dwLowDateTime: lo,
+                dwHighDateTime: hi,
+            });
+            let _ = SystemTime::from(t);
+        }
+    }
 }

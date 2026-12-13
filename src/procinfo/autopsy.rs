@@ -265,8 +265,12 @@ fn dos_devices() -> HashMap<String, String> {
 fn dos_path(p: &str, devices: &HashMap<String, String>) -> String {
     let l = p.to_lowercase();
     for (dev, drive) in devices {
-        if l.starts_with(&format!(r"{dev}\")) {
-            return format!("{drive}{}", &p[dev.len()..]);
+        // get: lowercasing can change a character's length, so dev.len() may
+        // not fall on a character of p (Go slices the bytes regardless).
+        if l.starts_with(&format!(r"{dev}\"))
+            && let Some(rest) = p.get(dev.len()..)
+        {
+            return format!("{drive}{rest}");
         }
     }
     String::new()
@@ -275,6 +279,14 @@ fn dos_path(p: &str, devices: &HashMap<String, String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dos_path_odd_case() {
+        let devs = HashMap::from([(r"\device\k".to_string(), "Z:".to_string())]);
+        assert_eq!(dos_path(r"\Device\K\a.txt", &devs), r"Z:\a.txt");
+        // The Kelvin sign lowercases to a one-byte 'k': no panic, just unknown.
+        assert_eq!(dos_path("\\Device\\\u{212A}\\a.txt", &devs), "");
+    }
 
     // Not in Go (its autopsy tests are macOS only): this process looked at by
     // the same calls the autopsy makes.
