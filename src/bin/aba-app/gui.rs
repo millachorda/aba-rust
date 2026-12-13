@@ -225,8 +225,6 @@ pub struct App {
     picked: bool,
     /// Scroll the panel to its last answer (the "More options" link).
     jump: bool,
-    /// Last frame's page content height and visible height.
-    page_h: [f32; 2],
 }
 
 impl App {
@@ -254,7 +252,6 @@ impl App {
             col_h: [0.0; 2],
             picked: false,
             jump: false,
-            page_h: [0.0; 2],
         }
     }
 
@@ -588,18 +585,9 @@ impl App {
             .frame(Frame::new().fill(p.bg).inner_margin(m))
             .show(ui, |ui| {
                 COMPACT.with(|c| c.set(short));
-                // Limited: little to show, so a short page sits centred
-                // (from last frame's sizes); a fuller one stays at the top.
-                let [content, view] = self.page_h;
-                let lead = if d.limited && content > 0.0 && content < 0.7 * view {
-                    ((view - content) / 2.0).floor()
-                } else {
-                    0.0
-                };
-                let out = egui::ScrollArea::vertical()
+                egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.add_space(lead);
                         let t = ctx.input(|i| i.time) as f32;
                         let pulse = pulsing.then(|| (t % 1.6) / 1.6);
                         self.hero(ui, &d, b, &why, pulse);
@@ -662,11 +650,6 @@ impl App {
                             let _ = decoys(ui, &d, 0.0, self.selected.is_some());
                         }
                     });
-                let h = [out.content_size.y - lead, out.inner_rect.height()];
-                if (h[0] - self.page_h[0]).abs() + (h[1] - self.page_h[1]).abs() > 0.5 {
-                    self.page_h = h;
-                    ctx.request_repaint();
-                }
             });
     }
 }
