@@ -13,14 +13,15 @@ use chrono::{DateTime, Duration, Local};
 use crate::alerts::{ActionResult, Alert, Autopsy, BaitHit, Process};
 use crate::config::{
     ACTION_BLOCK_PROGRAM, ACTION_DISABLE_ADAPTERS, ACTION_FREEZE, ACTION_ISOLATE, ACTION_KILL,
-    BaitState, BlockedProgram, Config, FrozenProcess, HealthItem, State, TIER_CRITICAL, TIER_INFO,
-    TIER_WARN, UpdateStatus,
+    BaitState, BlockedProgram, FrozenProcess, HealthItem, State, TIER_CRITICAL, TIER_INFO,
+    UpdateStatus,
 };
 use crate::ui::StatusData;
 use crate::{config, gofs, paths, svcctl};
 
 mod shield;
 pub use shield::{SHIELD_GREEN, shield_rgba};
+pub mod view;
 
 /// Badge is the one-word answer at the top of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -520,10 +521,12 @@ pub fn find_aba(app_dir: &str, installed: &str) -> Option<String> {
         .find(|p| !p.is_empty() && std::fs::metadata(p).is_ok_and(|m| m.is_file()))
 }
 
-/// demo is what `aba-app --demo` shows: three alerts, the critical one frozen
-/// and waiting for an answer (or, limited, the counts a non-administrator
-/// sees). Made up; nothing is read.
-pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
+/// demo is what `aba-app --demo` shows, made up after the screenshots the
+/// window follows: 14 baits, two quiet notes from Windows' own programs and
+/// (unless `quiet`) a catch less than a minute old, frozen and cut off, with
+/// its full report. `quiet` has that catch eight days back, answered. Limited
+/// is the same PC as a non-administrator sees it. Nothing is read.
+pub fn demo(limited: bool, quiet: bool, now: DateTime<Local>) -> StatusData {
     let ago_s = |s: i64| Some(now - Duration::seconds(s));
     let mut st = State {
         heartbeat: ago_s(3),
@@ -535,73 +538,135 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
         }),
         health: vec![
             item("Event log", true, "file auditing on, events arriving"),
-            item("Instant freeze", true, "watching 9 decoys"),
+            item("Instant freeze", true, "watching 14 baits"),
             item("Network guard", true, "ready"),
         ],
         ..Default::default()
     };
     let names = [
-        "Chrome Login Data",
-        "Firefox logins.json",
-        "Edge Cookies",
-        "MetaMask vault",
-        "Exodus wallet",
-        "Discord token store",
-        "Telegram session",
-        "FileZilla sites",
-        "passwords.txt",
+        ("Password list", "file", r"Desktop\passwords.txt"),
+        ("SSH keys", "keys", r".ssh\id_ed25519"),
+        (
+            "Telegram session",
+            "session",
+            r"AppData\Roaming\Telegram Desktop\tdata",
+        ),
+        (
+            "MetaMask wallet",
+            "wallet",
+            r"AppData\Local\Demo Browser\MetaMask",
+        ),
+        (
+            "Chrome passwords",
+            "browser",
+            r"AppData\Local\Google\Chrome\User Data\Profile 23",
+        ),
+        (
+            "Discord login",
+            "session",
+            r"AppData\Roaming\discord\Local Storage",
+        ),
+        (
+            "Exodus wallet",
+            "wallet",
+            r"AppData\Roaming\Exodus\exodus.wallet",
+        ),
+        (
+            "Firefox logins",
+            "browser",
+            r"AppData\Roaming\Mozilla\Firefox\Profiles\x1.demo",
+        ),
+        (
+            "Edge cookies",
+            "browser",
+            r"AppData\Local\Microsoft\Edge\User Data\Profile 9",
+        ),
+        ("Recovery phrase", "file", r"Documents\recovery phrase.txt"),
+        (
+            "FileZilla sites",
+            "app",
+            r"AppData\Roaming\FileZilla\sitemanager.xml",
+        ),
+        ("Steam login", "session", r"AppData\Local\Demo Steam\config"),
+        ("Cloud keys", "keys", r".aws\credentials"),
+        ("Git passwords", "keys", r".git-credentials"),
     ];
-    for (i, n) in names.iter().enumerate() {
+    for (i, (n, kind, path)) in names.iter().enumerate() {
         st.baits.insert(
-            format!("bait-{i}"),
+            format!("bait-{i:02}"),
             BaitState {
+                id: format!("bait-{i:02}"),
                 name: (*n).into(),
+                kind: (*kind).into(),
                 status: "ok".into(),
+                files: vec![config::BaitFile {
+                    path: format!(r"C:\Users\demo\{path}"),
+                    ..Default::default()
+                }],
+                created_at: ago_s(86_400 * 30),
+                // Checked one by one, a few minutes apart.
+                last_check: ago_s(40 + 97 * i as i64 % 900),
                 ..Default::default()
             },
         );
     }
+    let mut cfg = config::default();
+    cfg.clipboard_bait = true;
+    cfg.miner_trap = true;
+    cfg.installed_at = ago_s(86_400 * 30);
+    cfg.ignore = vec![
+        config::IgnoreRule {
+            path: r"C:\Program Files\Demo Backup\backup.exe".into(),
+            signer: "Demo Backup Ltd".into(),
+            note: "trusted from an alert".into(),
+            ..Default::default()
+        },
+        config::IgnoreRule {
+            path: r"C:\Users\demo\AppData\Local\Programs\Demo Notes\notes.exe".into(),
+            sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
+            baits: vec!["bait-00".into()],
+            ..Default::default()
+        },
+    ];
     let mut d = StatusData {
         at: Some(now),
         service: svcctl::State::Running,
-        cfg: Some(Config {
-            auto_update: true,
-            ..Default::default()
-        }),
+        cfg: Some(cfg),
         ..Default::default()
     };
-    let alert = |id: &str, mins: i64, tier: &config::Tier, title: &str, exe: &str, bait: &str| {
-        let t = now - Duration::minutes(mins);
+    let alert = |id: &str, secs: i64, tier: &config::Tier, exe: &str, dir: &str, bait: &str| {
+        let t = now - Duration::seconds(secs);
         Alert {
             id: format!("20261213-{id}"),
             time: Some(t),
             kind: crate::alerts::KIND_READ.into(),
             tier: tier.clone(),
-            title: title.into(),
+            title: format!("{exe} opened a bait"),
             summary: format!("{exe} opened {bait}, a decoy."),
             status: "open".into(),
             baits: vec![BaitHit {
                 name: bait.into(),
-                path: format!(r"C:\Users\demo\AppData\Local\Demo\{bait}"),
+                path: format!(r"C:\Users\demo\AppData\Roaming\Demo\{bait}"),
                 access: "read".into(),
                 time: Some(t),
                 ..Default::default()
             }],
             process: Some(Process {
-                pid: 4242 + mins as u32,
-                image: format!(r"C:\Users\demo\Downloads\{exe}"),
+                pid: 4242 + (secs % 1000) as u32,
+                image: format!(r"{dir}\{exe}"),
                 ..Default::default()
             }),
             ..Default::default()
         }
     };
+    let caught_at = if quiet { 86_400 * 8 + 3600 } else { 53 };
     let mut a = alert(
         "a1b2c3",
-        4,
+        caught_at,
         &TIER_CRITICAL,
-        "A program opened a decoy password file",
-        "free-game-setup.exe",
-        "Chrome Login Data",
+        "NitroGen-Free.exe",
+        r"C:\Users\demo\Downloads",
+        "Discord login",
     );
     a.actions = vec![
         ActionResult {
@@ -615,61 +680,114 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
             ..Default::default()
         },
     ];
-    a.autopsy = Some(Autopsy {
-        answer: crate::alerts::ANSWER_NO_SIGN.into(),
-        ..Default::default()
-    });
-    st.frozen = vec![FrozenProcess {
-        pid: a.process.as_ref().map_or(0, |p| p.pid),
-        image: a
-            .process
-            .as_ref()
-            .map_or_else(String::new, |p| p.image.clone()),
-        alert_id: a.id.clone(),
-        since: a.time,
-        ..Default::default()
-    }];
-    st.blocked = vec![BlockedProgram {
-        path: st.frozen[0].image.clone(),
-        alert_id: a.id.clone(),
-        since: a.time,
-    }];
+    a.latency_ms = 120;
+    a.instant = true;
+    if let Some(p) = a.process.as_mut() {
+        // A made-up fingerprint, so "It's mine" can pin this exact file.
+        p.sha256 = "9f2c4e7a1b3d5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4".into();
+    }
     a.verdict.reasons = vec![
         "Not signed by anyone, and started from your Downloads folder.".into(),
-        "Read a browser's saved passwords, which only that browser does.".into(),
+        "Read a browser's real cookies, which only that browser does.".into(),
     ];
-    a.latency_ms = 38;
+    let t0 = a.time.unwrap_or(now);
+    let at = |ms: i64| Some(t0 + Duration::milliseconds(ms));
+    a.autopsy = Some(Autopsy {
+        answer: crate::alerts::ANSWER_READ.into(),
+        sent: crate::alerts::SENT_NOTHING.into(),
+        headline: "It opened your real Chrome cookies, but nothing left this PC.".into(),
+        summary: vec![
+            "It looked up where you are (ip-api.com) before it opened anything of yours, and sent nothing after."
+                .into(),
+        ],
+        steps: vec![
+            "Sign out of every site in Chrome. Stolen cookies let someone be you without a password. Signing out makes them useless.".into(),
+            "Change the passwords saved in Chrome, from another device. Email first: it resets everything else.".into(),
+        ],
+        process_start: at(-2100),
+        bait_at: at(0),
+        reads: vec![crate::alerts::StoreRead {
+            store: "chrome".into(),
+            name: "your Chrome".into(),
+            kind: "browser".into(),
+            path: r"C:\Users\demo\AppData\Local\Google\Chrome\User Data\Default\Network\Cookies"
+                .into(),
+            at: at(-1800),
+            count: 1,
+            how: "the flight recorder saw it open it".into(),
+            ..Default::default()
+        }],
+        sends: vec![crate::alerts::NetSend {
+            to: "208.95.112.1:80".into(),
+            name: "ip-api.com".into(),
+            first: at(-1600),
+            last: at(-1600),
+            bytes: 310,
+            conns: 1,
+            ..Default::default()
+        }],
+        // Made up and plainly so: no real webhook has this form.
+        addresses: vec![crate::alerts::Address {
+            kind: "discord-webhook".into(),
+            value: format!(
+                "https://{}/api/{}/{}/EXAMPLE-not-real",
+                "discord.com", "webhooks", "1180000000000000000"
+            ),
+            r#where: "memory".into(),
+        }],
+        ..Default::default()
+    });
+    if quiet {
+        a.status = "resolved".into();
+        a.note = "killed".into();
+        a.actions.push(ActionResult {
+            action: ACTION_KILL,
+            ok: true,
+            ..Default::default()
+        });
+    } else {
+        st.frozen = vec![FrozenProcess {
+            pid: a.process.as_ref().map_or(0, |p| p.pid),
+            image: a
+                .process
+                .as_ref()
+                .map_or_else(String::new, |p| p.image.clone()),
+            alert_id: a.id.clone(),
+            since: a.time,
+            ..Default::default()
+        }];
+        st.blocked = vec![BlockedProgram {
+            path: st.frozen[0].image.clone(),
+            alert_id: a.id.clone(),
+            since: a.time,
+        }];
+    }
     let mut b = alert(
         "d4e5f6",
-        180,
-        &TIER_WARN,
-        "A script opened a wallet decoy",
-        "wscript.exe",
-        "Exodus wallet",
+        86_400 * 2 + 600,
+        &TIER_INFO,
+        "SearchProtocolHost.exe",
+        r"C:\Windows\System32",
+        "Password list",
     );
-    b.summary = "A script (run by Windows Script Host) opened Exodus wallet, a decoy.".into();
-    b.status = "resolved".into();
-    // A script host never gets a safe permanent rule: let run once.
-    b.note = "let run again by you (nothing trusted)".into();
     let mut c = alert(
         "0a9b8c",
-        60 * 26,
+        86_400 * 5 + 900,
         &TIER_INFO,
-        "Windows Search indexed a decoy",
-        "SearchProtocolHost.exe",
-        "passwords.txt",
+        "MsMpEng.exe",
+        r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.2",
+        "Recovery phrase",
     );
-    c.status = crate::alerts::STATUS_NOTED.into();
-    // Windows' own programs: where they live, and Microsoft's signature.
-    for (x, exe) in [(&mut b, "wscript.exe"), (&mut c, "SearchProtocolHost.exe")] {
+    // Windows' own programs, signed by Microsoft: noted quietly.
+    for x in [&mut b, &mut c] {
+        x.status = crate::alerts::STATUS_NOTED.into();
         if let Some(pr) = x.process.as_mut() {
-            pr.image = format!(r"C:\Windows\System32\{exe}");
             pr.signature.signed = true;
             pr.signature.valid = true;
             pr.signature.signer = "Microsoft Windows".into();
         }
     }
-    d.alerts = vec![a, b, c];
+    d.alerts = if quiet { vec![b, c, a] } else { vec![a, b, c] };
     if limited {
         // What a non-administrator gets: the same PC boiled down to the
         // public summary (counts, no names), read the way `ui::load_status`

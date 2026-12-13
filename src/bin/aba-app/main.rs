@@ -9,7 +9,9 @@
 //!   aba-app --demo        made-up data; nothing is read, run or sent
 //!   aba-app --demo-limited  the same, as a non-administrator sees it
 //!   --theme=light|dark, --size=WxH  override Windows' theme and the window size
-//!   --snapshot <out.png> [--select=N]  draw the demo to a PNG, no window at all
+//!   --snapshot <out.png> [--screen=home|frozen|report|history|baits|trusted|settings]
+//!                         draw the demo to a PNG, no window at all ("home" has
+//!                         nothing waiting; the others show a catch)
 
 #![windows_subsystem = "windows"]
 
@@ -99,6 +101,9 @@ impl Shared {
     }
 }
 
+/// How many alerts the window's history reads.
+const HISTORY: i64 = 200;
+
 /// What "check now" runs when the service won't take it from us.
 pub const CHECK_AS_ADMIN: &[&str] = &["doctor", "--fix"];
 
@@ -115,7 +120,7 @@ fn main() {
             let (w, h) = s.split_once('x')?;
             Some([w.parse().ok()?, h.parse().ok()?])
         })
-        .unwrap_or([1180.0f32, 780.0]);
+        .unwrap_or([1280.0f32, 800.0]);
     let theme = match value("--theme").as_deref() {
         Some("light") => egui::ThemePreference::Light,
         Some("dark") => egui::ThemePreference::Dark,
@@ -124,8 +129,14 @@ fn main() {
     let limited_demo = has("--demo-limited");
     if let Some(i) = args.iter().position(|a| a == "--snapshot") {
         // Always the demo data: a snapshot never reads the system.
+        let screen = value("--screen").unwrap_or_else(|| "home".into());
+        let quiet = screen == "home";
         let shared = Arc::new(Shared {
-            data: Mutex::new(Arc::new(app::demo(limited_demo, chrono::Local::now()))),
+            data: Mutex::new(Arc::new(app::demo(
+                limited_demo,
+                quiet,
+                chrono::Local::now(),
+            ))),
             ctx: OnceLock::new(),
             hidden: AtomicBool::new(false),
             demo: true,
@@ -135,8 +146,7 @@ fn main() {
             .get(i + 1)
             .cloned()
             .unwrap_or_else(|| "aba-app.png".into());
-        let select = value("--select").and_then(|v| v.parse().ok());
-        let code = match snapshot::run(shared, &out, size, theme, select) {
+        let code = match snapshot::run(shared, &out, size, theme, &screen) {
             Ok(()) => 0,
             Err(_) => 1,
         };
@@ -154,9 +164,19 @@ fn main() {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
     let load: Loader = if demo {
-        Box::new(move || app::demo(limited_demo, chrono::Local::now()))
+        Box::new(move || app::demo(limited_demo, false, chrono::Local::now()))
     } else {
-        Box::new(aba::ui::load_status)
+        Box::new(|| {
+            let mut d = aba::ui::load_status();
+            // The window's history goes further back than the dashboard's 8.
+            if !d.limited
+                && d.cfg.is_some()
+                && let Ok(all) = aba::alerts::list(HISTORY)
+            {
+                d.alerts = all;
+            }
+            d
+        })
     };
     let app_dir = std::env::current_exe()
         .ok()
@@ -183,7 +203,7 @@ fn main() {
         viewport: egui::ViewportBuilder::default()
             .with_title(title)
             .with_inner_size(size)
-            .with_min_inner_size([880.0, 580.0])
+            .with_min_inner_size([1100.0, 690.0])
             .with_icon(icon),
         ..Default::default()
     };
@@ -198,7 +218,8 @@ fn main() {
                 .name("tray".into())
                 .spawn(move || tray::run(s, load))
                 .map_err(|e| e.to_string())?;
-            Ok(Box::new(gui::App::new(&cc.egui_ctx, shared)))
+            let autostart = (!demo).then(aba::install::app_autostart).or(Some(true));
+            Ok(Box::new(gui::App::new(&cc.egui_ctx, shared, autostart)))
         }),
     );
 }

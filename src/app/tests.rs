@@ -4,11 +4,11 @@
 use chrono::{Duration, Local};
 
 use super::*;
-use crate::config::{Isolation, TIER_CRITICAL};
+use crate::config::{Isolation, TIER_WARN};
 
 /// The demo with nothing waiting: its open alert answered and the hold gone.
 fn protected() -> StatusData {
-    let mut d = demo(false, Local::now());
+    let mut d = demo(false, false, Local::now());
     d.alerts[0].status = "resolved".into();
     let st = d.state.as_mut().unwrap();
     st.frozen.clear();
@@ -22,7 +22,10 @@ const PROTECTED: &str = "decoy files in place. Nothing needs your attention.";
 fn badge_follows_the_dashboard_order() {
     let now = Local::now();
     let mut d = protected();
-    assert_eq!(badge(&d, now), (Badge::Protected, format!("9 {PROTECTED}")));
+    assert_eq!(
+        badge(&d, now),
+        (Badge::Protected, format!("14 {PROTECTED}"))
+    );
     // A frozen process is a response under way.
     d.state.as_mut().unwrap().frozen = vec![Default::default()];
     assert_eq!(badge(&d, now).0, Badge::Attention);
@@ -38,7 +41,7 @@ fn badge_follows_the_dashboard_order() {
         .as_mut()
         .unwrap()
         .baits
-        .get_mut("bait-0")
+        .get_mut("bait-00")
         .unwrap()
         .status = "missing".into();
     assert_eq!(badge(&d, now).0, Badge::Attention);
@@ -47,10 +50,13 @@ fn badge_follows_the_dashboard_order() {
         .as_mut()
         .unwrap()
         .baits
-        .get_mut("bait-0")
+        .get_mut("bait-00")
         .unwrap()
         .status = "retired".into();
-    assert_eq!(badge(&d, now), (Badge::Protected, format!("8 {PROTECTED}")));
+    assert_eq!(
+        badge(&d, now),
+        (Badge::Protected, format!("13 {PROTECTED}"))
+    );
 
     d.service = svcctl::State::Stopped;
     assert_eq!(badge(&d, now).0, Badge::NotRunning);
@@ -116,7 +122,7 @@ fn seen_notifies_only_new_alerts() {
     d.alerts.insert(0, new);
     let (title, body) = s.update(&d).unwrap();
     assert_eq!(title, "ABA: Something new");
-    assert_eq!(body, "free-game-setup.exe touched Chrome Login Data");
+    assert_eq!(body, "NitroGen-Free.exe touched Discord login");
     assert_eq!(s.update(&d), None);
 
     // Two at once.
@@ -139,7 +145,7 @@ fn seen_notifies_only_new_alerts() {
 #[test]
 fn seen_limited_compares_counts() {
     let mut s = Seen::default();
-    let mut d = demo(true, Local::now());
+    let mut d = demo(true, false, Local::now());
     assert_eq!(s.update(&d), None);
     d.alert_count += 1;
     let (title, body) = s.update(&d).unwrap();
@@ -154,19 +160,31 @@ fn seen_limited_compares_counts() {
 #[test]
 fn demo_data_is_complete_and_made_up() {
     let now = Local::now();
-    let d = demo(false, now);
+    let d = demo(false, false, now);
     assert!(!d.limited && d.err.is_none());
     assert_eq!(d.service, svcctl::State::Running);
     assert_eq!(d.alerts.len(), 3);
-    let tiers: Vec<_> = d.alerts.iter().map(|a| a.tier.clone()).collect();
-    assert_eq!(tiers, vec![TIER_CRITICAL, TIER_WARN, TIER_INFO]);
     assert!(
         d.alerts.windows(2).all(|w| w[0].time > w[1].time),
         "newest first"
     );
-    assert_eq!(bait_counts(d.state.as_ref()), (9, 9));
+    assert_eq!(bait_counts(d.state.as_ref()), (14, 14));
+    // The catch waits, frozen and cut off, with a full report.
+    let a = &d.alerts[0];
+    assert!(is_waiting(a) && a.autopsy.is_some());
+    assert_eq!(badge(&d, now).0, Badge::Review { critical: true });
 
-    let l = demo(true, now);
+    // Quiet: the same catch long answered; nothing waits.
+    let q = demo(false, true, now);
+    assert_eq!(badge(&q, now).0, Badge::Protected);
+    assert!(q.alerts.windows(2).all(|w| w[0].time > w[1].time));
+    assert_eq!(
+        view::quiet_days(&q.alerts, None, now),
+        Some(8),
+        "notes don't break the quiet"
+    );
+
+    let l = demo(true, false, now);
     assert!(l.limited && l.alerts.is_empty());
     assert_eq!((l.alert_count, l.open_count), (3, 1));
     // One waits for an answer: it says so even without the details.
@@ -215,13 +233,13 @@ fn shield_is_opaque_inside_and_clear_outside() {
 #[test]
 fn a_waiting_alert_outranks_everything_it_caused() {
     let now = Local::now();
-    let d = demo(false, now);
+    let d = demo(false, false, now);
     assert_eq!(waiting(&d).0, 1);
     assert_eq!(
         badge(&d, now),
         (
             Badge::Review { critical: true },
-            "free-game-setup.exe opened Chrome Login Data, a decoy. We froze it and cut its internet."
+            "NitroGen-Free.exe opened Discord login, a decoy. We froze it and cut its internet."
                 .to_string()
         )
     );
@@ -237,7 +255,7 @@ fn a_waiting_alert_outranks_everything_it_caused() {
 
 #[test]
 fn choices_are_the_popups_answers() {
-    let d = demo(false, Local::now());
+    let d = demo(false, false, Local::now());
     let a = &d.alerts[0];
     let c = choices(a);
     let verbs: Vec<&str> = c.iter().map(|c| c.args[0].as_str()).collect();
@@ -271,7 +289,10 @@ fn state_words_and_reassurance() {
     assert_eq!(state_word("open"), "Needs your decision");
     assert_eq!(state_word(crate::alerts::STATUS_NOTED), "No action needed");
     assert_eq!(state_word("resolved"), "Resolved");
-    let mut x = demo(false, Local::now()).alerts[1].clone();
+    let mut x = demo(false, false, Local::now()).alerts[1].clone();
+    assert_eq!(outcome(&x), "No action needed");
+    x.status = "resolved".into();
+    x.note = "let run again by you (nothing trusted)".into();
     assert_eq!(outcome(&x), "You let it run once");
     x.note = "you trusted this program".into();
     assert_eq!(outcome(&x), "Always trusted");
@@ -281,21 +302,21 @@ fn state_words_and_reassurance() {
     assert_eq!(outcome(&x), "You let it run once");
     x.note = String::new();
     assert_eq!(outcome(&x), "Resolved");
-    let d = demo(false, Local::now());
+    let d = demo(false, false, Local::now());
     let words: Vec<_> = d.alerts.iter().map(decoy_outcome).collect();
     assert_eq!(
         words,
-        ["opened, waiting", "let run once", "Windows, harmless"]
+        ["opened, waiting", "Windows, harmless", "Windows, harmless"]
     );
     assert_eq!(decoy_outcome(&x), "resolved");
-    let d = demo(false, Local::now());
+    let d = demo(false, false, Local::now());
     let r = reassurance(&d.alerts[0]);
     assert!(r[0].0 && r[0].1.contains("decoy, not your real passwords"));
-    assert!(r[1].0 && r[1].1.contains("No sign"));
-    let mut a = d.alerts[0].clone();
-    a.autopsy.as_mut().unwrap().answer = crate::alerts::ANSWER_READ.into();
-    let r = reassurance(&a);
     assert!(!r[1].0 && r[1].1.contains("change the passwords"));
+    let mut a = d.alerts[0].clone();
+    a.autopsy.as_mut().unwrap().answer = crate::alerts::ANSWER_NO_SIGN.into();
+    let r = reassurance(&a);
+    assert!(r[1].0 && r[1].1.contains("No sign"));
     // No autopsy answer: ABA doesn't claim to know.
     a.autopsy.as_mut().unwrap().answer = crate::alerts::ANSWER_UNKNOWN.into();
     assert!(reassurance(&a)[1].1.contains("can't tell"));
@@ -304,11 +325,11 @@ fn state_words_and_reassurance() {
     // The hero names the program and only the holds still in place.
     assert_eq!(
         hero_line(&d.alerts[0], d.state.as_ref()),
-        "free-game-setup.exe opened Chrome Login Data, a decoy. We froze it and cut its internet."
+        "NitroGen-Free.exe opened Discord login, a decoy. We froze it and cut its internet."
     );
     assert_eq!(
         hero_line(&d.alerts[0], None),
-        "free-game-setup.exe opened Chrome Login Data, a decoy."
+        "NitroGen-Free.exe opened Discord login, a decoy."
     );
 }
 

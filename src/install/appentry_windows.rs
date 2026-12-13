@@ -336,6 +336,19 @@ fn create_shortcut(
 /// Under HKCU of whoever installs: with UAC that's the person signed in.
 pub(super) const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
+/// Port-only: whether aba-app.exe starts at sign-in, for the window's own
+/// setting (the HKCU of whoever runs it).
+pub fn app_autostart() -> bool {
+    Autostart::system().get().is_some()
+}
+
+/// Port-only: the window's "Start at sign-in" switch: sets or removes the
+/// same value `aba install` sets.
+pub fn set_app_autostart(app: &str, on: bool) -> anyhow::Result<()> {
+    let a = Autostart::system();
+    if on { a.set(app) } else { a.remove() }
+}
+
 /// Autostart is the "start at sign-in" value. Tests point it somewhere harmless.
 pub(super) struct Autostart {
     pub(super) root: HKEY,
@@ -361,7 +374,6 @@ impl Autostart {
         Ok(())
     }
 
-    #[cfg(test)]
     pub(super) fn get(&self) -> Option<String> {
         Key::open(self.root, &self.key_path, KEY_QUERY_VALUE)
             .ok()?
