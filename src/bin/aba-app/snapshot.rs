@@ -24,7 +24,15 @@ pub fn run(
     ctx.set_theme(theme);
     let mut app = App::new(&ctx, shared.clone());
     if let Some(i) = select {
-        app.select(shared.data.lock().unwrap().alerts.get(i).map(|a| a.id.clone()));
+        app.select(
+            shared
+                .data
+                .lock()
+                .unwrap()
+                .alerts
+                .get(i)
+                .map(|a| a.id.clone()),
+        );
     }
     let mut textures: HashMap<TextureId, (usize, usize, Vec<Color32>)> = HashMap::new();
     let mut last = None;
@@ -108,7 +116,10 @@ fn raster(
 ) {
     let t = tex.get(&m.texture_id);
     let (cx0, cy0) = ((clip.min.x * PPP).max(0.0), (clip.min.y * PPP).max(0.0));
-    let (cx1, cy1) = ((clip.max.x * PPP).min(w as f32), (clip.max.y * PPP).min(h as f32));
+    let (cx1, cy1) = (
+        (clip.max.x * PPP).min(w as f32),
+        (clip.max.y * PPP).min(h as f32),
+    );
     for tri in m.indices.chunks_exact(3) {
         let v = [
             &m.vertices[tri[0] as usize],
@@ -120,10 +131,30 @@ fn raster(
         if area.abs() < 1e-6 {
             continue;
         }
-        let minx = p.iter().map(|q| q.0).fold(f32::MAX, f32::min).max(cx0).floor() as i64;
-        let maxx = p.iter().map(|q| q.0).fold(f32::MIN, f32::max).min(cx1).ceil() as i64;
-        let miny = p.iter().map(|q| q.1).fold(f32::MAX, f32::min).max(cy0).floor() as i64;
-        let maxy = p.iter().map(|q| q.1).fold(f32::MIN, f32::max).min(cy1).ceil() as i64;
+        let minx = p
+            .iter()
+            .map(|q| q.0)
+            .fold(f32::MAX, f32::min)
+            .max(cx0)
+            .floor() as i64;
+        let maxx = p
+            .iter()
+            .map(|q| q.0)
+            .fold(f32::MIN, f32::max)
+            .min(cx1)
+            .ceil() as i64;
+        let miny = p
+            .iter()
+            .map(|q| q.1)
+            .fold(f32::MAX, f32::min)
+            .max(cy0)
+            .floor() as i64;
+        let maxy = p
+            .iter()
+            .map(|q| q.1)
+            .fold(f32::MIN, f32::max)
+            .min(cy1)
+            .ceil() as i64;
         for y in miny.max(0)..maxy.min(h as i64) {
             for x in minx.max(0)..maxx.min(w as i64) {
                 let (sx, sy) = (x as f32 + 0.5, y as f32 + 0.5);

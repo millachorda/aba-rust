@@ -131,7 +131,10 @@ fn main() {
             demo: true,
             aba: None,
         });
-        let out = args.get(i + 1).cloned().unwrap_or_else(|| "aba-app.png".into());
+        let out = args
+            .get(i + 1)
+            .cloned()
+            .unwrap_or_else(|| "aba-app.png".into());
         let select = value("--select").and_then(|v| v.parse().ok());
         let code = match snapshot::run(shared, &out, size, theme, select) {
             Ok(()) => 0,

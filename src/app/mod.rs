@@ -12,8 +12,8 @@ use chrono::{DateTime, Duration, Local};
 
 use crate::alerts::{ActionResult, Alert, BaitHit, Process};
 use crate::config::{
-    ACTION_FREEZE, ACTION_KILL, BaitState, Config, HealthItem, State,
-    TIER_CRITICAL, TIER_INFO, TIER_WARN, UpdateStatus,
+    ACTION_FREEZE, ACTION_KILL, BaitState, Config, HealthItem, State, TIER_CRITICAL, TIER_INFO,
+    TIER_WARN, UpdateStatus,
 };
 use crate::ui::StatusData;
 use crate::{config, gofs, paths, svcctl};
