@@ -8,8 +8,8 @@
 //!   stealer --out FILE [--state state.json] [--connect HOST:PORT] [--no-connect]
 //!           [--wait-secs N] [bait...]
 //!
-//! FILE gets: `pid N`, `NET-BEFORE ...`, one `READ path bytes t=ms` or
-//! `ERR path error` per bait, `DONE`. `FILE.net` holds the latest connect
+//! FILE gets: `pid N`, `NET-BEFORE ...`, per bait `OPEN path t=ms` then
+//! `READ path bytes t=ms` or `ERR path error`, and `DONE`. `FILE.net` holds the latest connect
 //! result after the reads (`n OK|FAIL code ms kind`): it stops changing once
 //! the process is frozen.
 
@@ -61,8 +61,14 @@ fn main() {
             try_connect(t, Duration::from_secs(2))
         ));
     }
-    for f in &files {
+    for (i, f) in files.iter().enumerate() {
+        if i > 0 {
+            // Like Go's test-reader: a short gap between files.
+            std::thread::sleep(Duration::from_millis(300));
+        }
         let t = now_ms();
+        // Logged before the open: a reader frozen inside the open logs nothing after.
+        log.line(&format!("OPEN {f} t={t}"));
         let mut buf = [0u8; 512];
         match std::fs::File::open(f).and_then(|mut h| h.read(&mut buf)) {
             Ok(n) => log.line(&format!("READ {f} {n} t={t}")),

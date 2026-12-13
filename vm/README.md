@@ -22,8 +22,8 @@ No contienen malware ni direcciones o tokens de ladrones. No envían nada a ning
 
 | Simulador | Qué hace |
 |---|---|
-| `stealer.exe` | Lee los primeros 512 bytes de los cebos que le pasan y no guarda nada. Luego intenta abrir una conexión TCP a 1.1.1.1:443 cada 200 ms, sin enviar ni un byte, y espera a que ABA lo congele. Guarda el código de error de cada intento. En la VM no hay internet, así que la conexión falla con o sin ABA. Lo que cuenta es el código: 10013 significa que lo bloqueó WFP. |
-| `flash.exe` | Abre un cebo, lee 16 bytes y termina en menos de 50 ms. |
+| `stealer.exe` | Lee los primeros 512 bytes de los cebos que le pasan y no guarda nada. Luego intenta abrir una conexión TCP a 1.1.1.1:443 cada 200 ms, sin enviar ni un byte, y espera a que ABA lo congele. Guarda el código de error de cada intento. En la VM no hay internet, así que la conexión falla con o sin ABA. El código queda anotado (10013 sería un bloqueo de WFP, pero sin ruta lo normal es 10051 antes de llegar a WFP). Para saber si ABA lo bloqueó, el kit mira los filtros WFP y `state.json`, no la conexión. |
+| `flash.exe` | Abre un cebo, lee 16 bytes y termina en menos de 50 ms. Con la congelación instantánea activada, ABA lo para dentro de la propia apertura y no llega a terminar. |
 | `ransomware.exe` | En una carpeta que crea él mismo, crea sus propios archivos de ejemplo. Luego los sobrescribe con XOR y los renombra a `.locked`. No toca ningún otro archivo. Si la carpeta ya existe, se niega a empezar. |
 
 En los escenarios "confianza" y "protegido" no hace falta simulador: se usan programas de
@@ -38,29 +38,41 @@ internet.
 |---|---|---|
 | `install` | `aba install --yes --preset balanced --learning 0` | El servicio arranca, hay 10 cebos o más, la auditoría de archivos está activada, las trampas están apagadas, `doctor` termina bien y no hay filtros WFP |
 | `non-admin-access` | Un programa sin permisos de administrador intenta leer los archivos de ABA | No puede leer `state.json`, `config.json` ni `service.log`. Sí puede leer `public\status.json`, que no dice nada comprometedor. No puede enviar comandos al servicio |
-| (en reposo) | 2 minutos de espera y luego 10 minutos de mediciones de `famsvc.exe` | RAM (memoria en uso y privada), handles y CPU. Solo se mide |
+| `idle` | 2 minutos de espera y luego 10 minutos de mediciones de `famsvc.exe` | RAM (memoria en uso y privada), handles y CPU. Solo se mide |
 | `builtin-test` | `aba test` | Termina bien |
 | `stealer` | El ladrón, como usuario normal, lee el cebo del escritorio | Salta una alerta crítica. El proceso queda congelado de verdad y con la red cortada. Hay un filtro WFP. La congelación es instantánea. No se congela a ningún inocente. `aba report` sirve la página una sola vez, con `no-store` y sin cargar nada de fuera. `aba kill` lo termina |
 | `stealer-admin` | El mismo ladrón, como administrador | Se le congela al instante igualmente |
-| `flash` | Abre el cebo y muere en menos de 50 ms | Hay alerta aunque el proceso ya no exista |
+| `autopsy-real-key` | El ladrón lee primero una clave SSH falsa (`~\.ssh\id_vm_real`, creada antes de instalar) y luego el cebo | La autopsia termina y dice que leyó datos reales, que la clave está entre lo leído y que no salió nada del PC. Guarda las pruebas. `aba autopsy` y `aba export-ioc` funcionan, y el IOC no contiene nada tuyo |
+| `autopsy-bait-only` | El ladrón solo lee el cebo | La autopsia no dice que leyera nada real, y las claves SSH se vigilaron todo el rato |
+| `flash` | Con la congelación instantánea activada, abre el cebo | Hay alerta. Se anota si quedó congelado dentro de la apertura o si llegó a terminar |
+| `flash-instant-off` | `aba instant off`, y abre el cebo y muere en menos de 50 ms | Hay alerta aunque el proceso ya no exista (llega por el registro de eventos). Al final se vuelve a `aba instant on` |
 | `ransomware` | Crea sus archivos. `aba bait add` convierte uno en cebo y luego el simulador empieza a cifrar | Alerta crítica de tipo `write` y congelación. El cebo y los archivos que van detrás quedan intactos |
 | `trusted` | Una copia de `curl.exe`, firmada por Microsoft, lee el cebo | No se le congela y obtiene el archivo. Además mide cuánto tiempo lo pausó ABA |
 | `resume-ignore` | Falso positivo: `aba resume <id> --ignore` | Se reanuda y se crea la regla. El mismo programa ya no alerta. Si se cambia el archivo, vuelve a saltar |
+| `trust` | Se reinstala con 3 días de aprendizaje, salta el ladrón y se ejecuta `aba trust <id>` | En modo aprendizaje se le congela igual. `trust` lo descongela y crea la regla, y el programa ya no alerta. Con otro cebo vuelve a congelarse. Después se vuelve a aprendizaje 0 |
+| `program-files-warn` | El ladrón, copiado en `Program Files\AbaVM`, lee un cebo | Solo es un aviso (`warn`) y no se le congela |
 | `protected-impostor` | El ladrón, renombrado a `svchost.exe` y en Temp | Se le congela: un nombre de sistema no protege a un programa |
 | `protected-real` | BITS (dentro del `svchost.exe` real de System32) copia el cebo | No se congela ni se mata ningún proceso de System32 y el servicio sigue en marcha. **Sin verificar hasta la primera ronda**: puede que BITS no acepte una ruta local. Si es así, lo verás en `log.txt` |
 | `sweep-find` | `find.exe` lee cebos de 3 aplicaciones seguidas | Salta una alerta crítica por barrido y le corta la red |
 | `release` | `aba release` | No queda nada congelado ni bloqueado, ni ningún filtro WFP |
 | `strict-isolation` | Se reinstala en modo `strict` y se lanza el ladrón | La VM queda aislada (filtros `isolate` y `state.isolation`). Tras `aba release` la red vuelve y no queda ningún filtro |
+| `bait-repair` | El script borra el cebo del escritorio | Salta una alerta de borrado y `aba doctor --fix` vuelve a crear el cebo |
 | `read-only-commands` | `bait show`, `bait list`, `alerts`, `status --once`, `doctor`, `reports` | Todos terminan bien y `bait show` no hace saltar el cebo |
-| `uninstall` | `aba uninstall --yes --purge` | Se van el servicio, los cebos, los datos y los filtros WFP. La política de auditoría y el PATH quedan como estaban |
+| `uninstall` | `aba uninstall --yes --purge` | Se van el servicio, los cebos, los datos, los filtros WFP y la regla de auditoría de `.ssh`. La política de auditoría y el PATH quedan como estaban, y la clave falsa sigue intacta |
+
+Si un escenario falla a medias, queda marcado como `aborted` en `summary.json`. Entonces se
+ejecuta `aba release` y la ronda sigue con el siguiente.
 
 Pasos de `e2e.ps1` que **no** se hacen. Están en `meta.json` → `skipped`:
 
-- Avisos al móvil (ntfy), `aba update` y autopsias con envío por HTTP: necesitan internet.
+- Avisos al móvil (ntfy), `aba update` y la autopsia de un ladrón que envía datos por HTTP:
+  necesitan internet.
 - Trampa de portapapeles y de mineros: necesitan un portapapeles de escritorio o DNS hacia
   internet.
-- Pasos con navegador y modos de evasión: necesitan el `ghost` de Go, que inyecta código.
-- Borrado de cebos (wiper) y marcador de app falsa.
+- Pasos con navegador y modos de evasión: necesitan el `ghost` de Go, que inyecta código o
+  abre archivos con llamadas NT directas.
+- Un programa que borra un cebo (wiper) y el marcador de app falsa. El borrado lo hace el
+  propio script en `bait-repair`.
 
 Para medir la latencia se usan tres datos de cada alerta:
 
@@ -91,9 +103,10 @@ Copy-Item target\release\stealer.exe, target\release\flash.exe, target\release\r
 # Scripts del kit
 Copy-Item "$repo\aba-rust\vm\run-round.ps1", "$repo\aba-rust\vm\compare.ps1" "$drop\kit"
 
-# ABA de Go (commit b2bbf14)
+# ABA de Go (commit b2bbf14), con las mismas opciones que .goreleaser.yaml
 Set-Location "$repo\aba-go"
-go build -trimpath -o "$drop\go\aba.exe" .\cmd\aba
+$env:CGO_ENABLED = '0'
+go build -trimpath -ldflags "-s -w -X main.version=b2bbf14" -o "$drop\go\aba.exe" .\cmd\aba
 Copy-Item internal\minertrap\miner-pools.txt "$drop\go"
 
 # ABA de Rust
@@ -108,8 +121,10 @@ Si este kit aún está en la rama `port/vmkit` y no en `aba-rust`, cambia `aba-r
 
 ## 2. Crear la VM (una sola vez)
 
-Descarga a mano la ISO de Windows 11 desde la web de Microsoft y guárdala, por ejemplo, en
-`C:\ISOs\Win11.iso`.
+Descarga a mano la ISO de Windows 11 **en inglés (English, United States)** desde la web de
+Microsoft. Guárdala, por ejemplo, en `C:\ISOs\Win11.iso`. El idioma importa: el kit lee la
+salida de `sc.exe` y `auditpol`, que cambia con el idioma de Windows. Con un Windows en
+español, esas comprobaciones fallarían en las dos rondas.
 
 **PowerShell como administrador en el PC:**
 
@@ -122,8 +137,9 @@ Reinicia y, de nuevo, **PowerShell como administrador en el PC:**
 
 ```powershell
 $vm = 'ABA-Test'
-# Red interna: la VM solo puede hablar con tu PC, no con internet. El adaptador que
-# aparece en tu PC no tiene IP configurada, así que en la práctica no hay tráfico.
+# Red interna: la VM no llega a internet. Tu PC y la VM sí se ven entre sí (cada uno
+# coge una dirección 169.254.x.x); lo que frena ese tráfico es el firewall de tu PC.
+# Si no quieres ni eso, usa -SwitchType Private (ver el final de este documento).
 New-VMSwitch -Name 'ABA-Interna' -SwitchType Internal
 
 New-VM -Name $vm -Generation 2 -MemoryStartupBytes 4GB -SwitchName 'ABA-Interna' `
@@ -141,15 +157,18 @@ Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMDvdDrive -VMName $vm)
 Set-VM -Name $vm -AutomaticCheckpointsEnabled $false
 # Sin copia de archivos desde el PC salvo cuando la actives tú (paso 3).
 Get-VMIntegrationService -VMName $vm | Where-Object { $_.Id -like '*6C09BB55-D683-4DA0-8931-C9BF705F6480' } | Disable-VMIntegrationService
+# Sin sesión mejorada: sin portapapeles ni carpetas compartidos. Ojo: afecta a
+# todas las VM de este PC. Para volver a activarla: -EnableEnhancedSessionMode $true.
+Set-VMHost -EnableEnhancedSessionMode $false
 Start-VM -Name $vm
 vmconnect.exe localhost $vm
 ```
 
 En la ventana de la VM:
 
-1. Menú **Ver**: desmarca **Sesión mejorada**. Así no hay portapapeles ni carpetas
-   compartidos con tu PC. Usa siempre la sesión básica.
-2. Instala Windows 11 con una **cuenta local**. Como no hay internet, en la pantalla de red
+1. Comprueba en el menú **Ver** que **Sesión mejorada** está desmarcada.
+2. Instala Windows 11 con una **cuenta local con contraseña**. La contraseña no puede quedar
+   vacía: PowerShell Direct (paso 6) no acepta cuentas sin contraseña. Como no hay internet, en la pantalla de red
    elige "No tengo internet". Si no aparece, pulsa Shift+F10 y escribe `OOBE\BYPASSNRO`; en
    las versiones más nuevas, `start ms-cxh:localonly`.
 3. Deja Windows Defender como venga, activado. Si pone en cuarentena algún simulador,
@@ -192,7 +211,7 @@ administrador) y ejecuta:
 powershell -NoProfile -ExecutionPolicy Bypass -File C:\abavm\kit\run-round.ps1 -Impl go
 ```
 
-Tarda unos 25 minutos: 12 son la medición en reposo. Para una prueba rápida, añade
+Tarda unos 35 minutos: 12 son la medición en reposo. Para una prueba rápida, añade
 `-IdleMinutes 1 -SettleSeconds 20`, pero entonces los números de RAM y CPU no sirven.
 
 Los resultados quedan en `C:\abavm\kit\results\go\`:
@@ -246,7 +265,7 @@ instantánea como en el paso 7.
 En el PC (no necesita administrador; solo lee):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "$repo\aba-rust\vm\compare.ps1" -Results C:\abavm-results
+powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\ikerm\Desktop\Aplicaciones\A better Antivirus\aba-rust\vm\compare.ps1' -Results C:\abavm-results
 ```
 
 - **Comportamiento:** muestra los campos que cambian entre Go y Rust. Con `-All` muestra

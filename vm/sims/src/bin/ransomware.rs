@@ -18,7 +18,8 @@
 //! the content is regenerated from the file name, so the open asks for write
 //! access only.
 //!
-//! FILE gets `pid N`, `ENC name t=ms` per file done (or `ERR name error`), `DONE`.
+//! FILE gets `pid N`, per file `OPEN name t=ms` then `ENC name t=ms` (or
+//! `ERR name error`), and `DONE`.
 
 use aba_vm_sims::{now_ms, Log};
 use std::io::Write;
@@ -105,6 +106,7 @@ fn encrypt(dir: &Path, out: &str, wait: u64) -> std::io::Result<()> {
         }
         let path = dir.join(name);
         let t = now_ms();
+        log.line(&format!("OPEN {name} t={t}"));
         let res = std::fs::OpenOptions::new()
             .write(true)
             .open(&path)
