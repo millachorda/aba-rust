@@ -110,12 +110,13 @@ const I_CLOCK: &str = "\u{E823}";
 const I_ADMIN: &str = "\u{E7EF}";
 const I_BAIT: &str = "\u{E8D7}"; // a key: baits are fake secrets
 const I_UPDATE: &str = "\u{E895}";
+const I_SHIELD: &str = "\u{EA18}";
+const I_PLAY: &str = "\u{E768}";
 const I_BELL: &str = "\u{EA8F}";
 const I_CHEVRON_DOWN: &str = "\u{E70D}";
 const I_CHEVRON_UP: &str = "\u{E70E}";
 const I_CHEVRON_RIGHT: &str = "\u{E76C}";
 const I_MORE: &str = "\u{E712}";
-const I_GEAR: &str = "\u{E713}";
 
 fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("semibold".into()))
@@ -334,9 +335,9 @@ fn chip(ui: &mut Ui, text: &str, c: Color32) -> Response {
 
 /// state_chip: an alert's status, neutral and outlined (colour is kept for
 /// severity), with an icon so it doesn't rely on colour at all.
-fn state_chip(ui: &mut Ui, status: &str) {
+fn state_chip(ui: &mut Ui, a: &Alert) {
     let p = Pal::of(ui);
-    let ico = match status {
+    let ico = match a.status.as_str() {
         "open" => I_CLOCK,
         alerts::STATUS_NOTED => I_INFO,
         _ => I_CHECK,
@@ -347,7 +348,7 @@ fn state_chip(ui: &mut Ui, status: &str) {
     job.append(ico, 0.0, f);
     let mut f = egui::TextFormat::simple(semibold(11.5), p.text);
     f.valign = egui::Align::Center;
-    job.append(app::state_word(status), 5.0, f);
+    job.append(app::outcome(a), 5.0, f);
     Frame::new()
         .stroke(Stroke::new(1.0, p.border))
         .corner_radius(CornerRadius::same(9))
@@ -416,14 +417,6 @@ fn round_icon(ui: &mut Ui, ico: &str, c: Color32, d: f32) {
         icon_font(d * 0.45),
         c,
     );
-}
-
-fn plural(n: usize, one: &str, many: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {many}")
-    }
 }
 
 /// The shield, drawn: a filled body, a lighter face, and the mark for the
@@ -609,7 +602,9 @@ impl App {
                             not_installed(ui);
                             return;
                         }
-                        tiles(ui, &d, now);
+                        if tiles(ui, &d, now) {
+                            self.selected = app::waiting(&d).1.map(|a| a.id.clone());
+                        }
                         ui.add_space(VGAP - 8.0);
                         let w = ui.available_width();
                         if w >= 760.0 {
@@ -913,27 +908,17 @@ impl App {
                 "Nothing has opened your decoys.",
             );
         } else {
-            ui.horizontal(|ui| {
-                round_icon(ui, I_LOCK, p.dim, 44.0);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(
-                        RichText::new(plural(d.alert_count, "alert", "alerts"))
-                            .font(semibold(20.0)),
-                    );
-                    if d.open_count > 0 {
-                        ui.label(
-                            RichText::new(format!("{} needs an administrator", d.open_count))
-                                .color(p.text),
-                        );
-                    } else {
-                        ui.label(RichText::new("all answered").color(p.dim));
-                    }
-                });
-            });
-            ui.label(
-                RichText::new("Alert details appear after you restart as administrator.")
-                    .color(p.dim),
+            // The count is in the header's badge: here, what's waiting.
+            let title = match d.open_count {
+                0 => "All answered".to_string(),
+                n => format!("{n} needs an administrator"),
+            };
+            empty(
+                ui,
+                I_LOCK,
+                p.dim,
+                &title,
+                "Alert details appear after you restart as administrator.",
             );
         }
         // While one waits, the hero has the button (and says why) already.
@@ -1006,7 +991,7 @@ impl App {
                 });
                 ui.horizontal(|ui| {
                     chip(ui, app::tier_word(&a.tier), tc);
-                    state_chip(ui, &a.status);
+                    state_chip(ui, a);
                     let what = a.baits.first().map_or(String::new(), |h| {
                         if a.baits.len() > 1 {
                             format!("{} +{} more", h.name, a.baits.len() - 1)
@@ -1120,7 +1105,7 @@ impl App {
                 if !choices.is_empty() {
                     section(ui, "What to do");
                     for c in &choices {
-                        let ico = if c.primary { I_BLOCK } else { I_CHECK };
+                        let ico = if c.primary { I_BLOCK } else { I_PLAY };
                         if button_w(ui, ico, c.label, c.primary, &c.hint, w).clicked() {
                             let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
                             let r = self.shared.run_aba(&args, true);
@@ -1466,7 +1451,9 @@ fn not_installed(ui: &mut Ui) {
 }
 
 /// The three figures under the hero.
-fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
+/// tiles: the figures under the hero; true when the "on hold" one was
+/// clicked (it opens the waiting alert).
+fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
     let p = Pal::of(ui);
     let st = d.state.as_ref();
     let (healthy, total) = app::bait_counts(st);
@@ -1499,7 +1486,7 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
             if baits_ok { p.good } else { p.warn },
             format!("{healthy}/{total}"),
             "Decoys in place".into(),
-            "Fake secrets placed where stealers look. Only a stealer would read them.",
+            "Fake secrets placed where stealers look. Nothing you use needs them.",
         ),
         (
             I_BLOCK,
@@ -1511,10 +1498,9 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
             },
             if held.is_empty() {
                 "Programs held right now".into()
-            } else if waiting && !compact() {
-                format!("{} · waiting for you", held.join(" · "))
             } else if waiting {
-                "waiting for you".into()
+                let who = if d.limited { "an administrator" } else { "you" };
+                format!("{} · waiting for {who}", held.join(" · "))
             } else {
                 held.join(" · ")
             },
@@ -1541,6 +1527,47 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
             ),
         },
     ];
+    let opens = waiting && !d.limited;
+    let mut open = false;
+    // A short window with an alert waiting: the hero says it all, so the
+    // figures shrink to one line.
+    if compact() && waiting {
+        let [a, b, c] = &items;
+        let third = if iso.is_some() {
+            c.2.clone()
+        } else {
+            format!("checked {}", c.2.to_lowercase())
+        };
+        let texts = [
+            (a.0, a.1, format!("{} decoys", a.2), a.4),
+            (b.0, b.1, b.2.clone(), b.4),
+            (c.0, c.1, third, c.4),
+        ];
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for (i, (ico, c, text, tip)) in texts.iter().enumerate() {
+                let r = Frame::new()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(CornerRadius::same(14))
+                    .inner_margin(Margin::symmetric(12, 5))
+                    .show(ui, |ui| {
+                        ui.label(icon(ico, 13.0, *c));
+                        ui.label(RichText::new(text).font(semibold(13.5)));
+                    })
+                    .response;
+                let r = if i == 1 && opens {
+                    ui.interact(r.rect, ui.make_persistent_id("hold-chip"), Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("Open the alert waiting for you")
+                } else {
+                    r.on_hover_text(*tip)
+                };
+                open |= r.clicked();
+            }
+        });
+        return open;
+    }
     let cols = if ui.available_width() >= 480.0 { 3 } else { 1 };
     let gap = gap();
     let w = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
@@ -1548,11 +1575,12 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for (ico, c, value, label, tip) in row {
+                let hold = std::ptr::eq(value, &items[1].2);
                 ui.allocate_ui_with_layout(
                     vec2(w, 0.0),
                     Layout::top_down(egui::Align::Min),
                     |ui| {
-                        card_m(ui, if compact() { 10 } else { 14 }, |ui| {
+                        let r = card_m(ui, if compact() { 10 } else { 14 }, |ui| {
                             ui.horizontal(|ui| {
                                 round_icon(ui, ico, *c, if compact() { 34.0 } else { 38.0 });
                                 ui.vertical(|ui| {
@@ -1573,13 +1601,22 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
                                 });
                             });
                         })
-                        .response
-                        .on_hover_text(*tip);
+                        .response;
+                        let r = if hold && opens {
+                            ui.interact(r.rect, ui.make_persistent_id("hold-tile"), Sense::click())
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("Open the alert waiting for you")
+                        } else {
+                            r.on_hover_text(*tip)
+                        };
+                        focus_ring(ui, &r, 12);
+                        open |= r.clicked();
                     },
                 );
             }
         });
     }
+    open
 }
 
 /// The decoys card: every decoy file ABA watches, by name (a count only
@@ -1613,14 +1650,14 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
             card_title(ui, "Decoys");
             chip(ui, &live.len().to_string(), p.dim);
             if !named {
-                chip(ui, "Names hidden", p.dim)
+                chip(ui, "Names hidden (needs administrator)", p.dim)
                     .on_hover_text("Shown after restarting as administrator");
             }
         });
         ui.add(
             egui::Label::new(
                 RichText::new(
-                    "Fake secrets placed where stealers look. Only a stealer would read them.",
+                    "Fake secrets placed where stealers look. Nothing you use needs them.",
                 )
                 .font(FontId::proportional(DECOY_TEXT))
                 .color(p.dim),
@@ -1633,7 +1670,8 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
         ui.add_space(2.0);
         // A short window names one and "+N more", which opens the rest.
         let key = ui.make_persistent_id("decoys-all");
-        let all = !compact() || ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(false);
+        let all_rows = ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(false);
+        let all = !compact() || all_rows;
         if !all && live.len() > 1 {
             ui.horizontal_wrapped(|ui| {
                 let font = FontId::proportional(DECOY_TEXT);
@@ -1648,9 +1686,12 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
             });
             return;
         }
+        // Two rows of names, then "+N more" (which opens the rest).
+        let max_rows = if all_rows { usize::MAX } else { 2 };
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            for b in &live {
+            let mut row = 1;
+            for (i, b) in live.iter().enumerate() {
                 let ok = b.status == "ok";
                 let mut job = egui::text::LayoutJob::default();
                 let mut f =
@@ -1662,8 +1703,24 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
                 job.append(&b.name, 6.0, f);
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
                 // A chip never breaks: it moves to the next line whole.
-                if ui.available_size_before_wrap().x < galley.size().x + 18.0 {
+                let left = live.len() - i - 1;
+                let need = galley.size().x + 18.0 + if left > 0 && row == max_rows { 80.0 } else { 0.0 };
+                if ui.available_size_before_wrap().x < need {
+                    if row == max_rows {
+                        let r = ui
+                            .link(
+                                RichText::new(format!("+{} more", live.len() - i))
+                                    .font(FontId::proportional(DECOY_TEXT)),
+                            )
+                            .on_hover_text("Show every decoy");
+                        focus_ring(ui, &r, 4);
+                        if r.clicked() {
+                            ui.data_mut(|m| m.insert_temp(key, true));
+                        }
+                        break;
+                    }
                     ui.end_row();
+                    row += 1;
                 }
                 Frame::new()
                     .stroke(Stroke::new(1.0, p.border))
@@ -1680,27 +1737,43 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
 }
 
 /// The health card: each check the service reports, and updates.
-/// The health card: each check the service reports, and updates.
 fn health(ui: &mut Ui, d: &StatusData, roomy: bool) {
     let p = Pal::of(ui);
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(icon(I_GEAR, 15.0, p.dim));
+            ui.label(icon(I_SHIELD, 15.0, p.dim));
             card_title(ui, "Health");
         });
         ui.add_space(4.0);
         let running = d.service == svcctl::State::Running;
-        let mut rows: Vec<(bool, String, String)> =
-            vec![(running, "Service".into(), d.service.as_str().into())];
+        let mut rows: Vec<(bool, String, String, String)> = vec![(
+            running,
+            "Service".into(),
+            d.service.as_str().into(),
+            String::new(),
+        )];
+        let cut = d.state.as_ref().map_or(0, |s| s.blocked.len());
         for h in d
             .state
             .as_ref()
             .map(|s| s.health.as_slice())
             .unwrap_or_default()
         {
-            if h.name != "Baits" {
-                rows.push((h.ok, h.name.clone(), h.detail.clone()));
-            }
+            // Plain words in the row; the service's own in its tooltip.
+            let (name, detail) = match h.name.as_str() {
+                "Baits" => continue,
+                "Event log" if h.ok => ("Activity monitor".to_string(), "working".to_string()),
+                "Network guard" if h.ok && !h.detail.contains("ISOLATED") => (
+                    h.name.clone(),
+                    match cut {
+                        0 => "ready".into(),
+                        1 => "blocking 1 program".into(),
+                        n => format!("blocking {n} programs"),
+                    },
+                ),
+                _ => (h.name.clone(), h.detail.clone()),
+            };
+            rows.push((h.ok, name, detail, h.detail.clone()));
         }
         let bad = rows.iter().filter(|r| !r.0).count();
         let n = rows.len();
@@ -1756,7 +1829,7 @@ fn health(ui: &mut Ui, d: &StatusData, roomy: bool) {
         if open {
             ui.spacing_mut().item_spacing.y = 3.0;
             let indent = ui.spacing().item_spacing.x + 14.0;
-            for (ok, name, detail) in rows {
+            for (ok, name, detail, tip) in rows {
                 let mut t = egui::text::LayoutJob::default();
                 t.append(&name, 0.0, egui::TextFormat::simple(semibold(13.5), p.text));
                 if !detail.is_empty() {
@@ -1773,7 +1846,10 @@ fn health(ui: &mut Ui, d: &StatusData, roomy: bool) {
                         12.0,
                         if ok { p.good } else { p.bad },
                     ));
-                    ui.add(egui::Label::new(t).truncate());
+                    let r = ui.add(egui::Label::new(t).truncate());
+                    if !tip.is_empty() {
+                        r.on_hover_text(tip);
+                    }
                 });
             }
         }
