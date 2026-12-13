@@ -99,10 +99,15 @@ pub fn badge(d: &StatusData, now: DateTime<Local>) -> (Badge, String) {
     // program) is that same alert, and the answer is what ends it.
     let (n, newest) = waiting(d);
     if n > 0 {
-        let critical = d
-            .alerts
-            .iter()
-            .any(|a| is_waiting(a) && a.tier == TIER_CRITICAL);
+        // The public summary has no tiers: there, a program held frozen or
+        // cut off means a serious one.
+        let critical = if d.limited {
+            incident(d.state.as_ref())
+        } else {
+            d.alerts
+                .iter()
+                .any(|a| is_waiting(a) && a.tier == TIER_CRITICAL)
+        };
         let why = match newest {
             Some(a) if n == 1 => a.title.clone(),
             Some(a) => format!("Newest: {}", a.title),
@@ -214,28 +219,33 @@ pub fn choices(a: &Alert) -> Vec<Choice> {
     let frozen = a.did(&ACTION_FREEZE) && !a.did(&ACTION_KILL);
     let isolated = a.did(&ACTION_ISOLATE) || a.did(&ACTION_DISABLE_ADAPTERS);
     let no_program = a.process.as_ref().is_none_or(|p| p.image.is_empty());
+    // `aba kill` saves the evidence and ends what's frozen; a block on the
+    // program stays. `aba resume` unfreezes and unblocks, trusting nothing.
+    // `aba trust` does that and adds a rule so these decoys don't alert about
+    // it again (or, when no safe rule exists, only answers the alert).
+    let cut = a.did(&ACTION_BLOCK_PROGRAM);
     if a.verdict.host || a.verdict.keep_running {
         // A browser going through a fake profile: never "trust it".
         if frozen {
             return vec![
                 c(
                     "End them",
-                    "Recommended. Saves the evidence, then ends the frozen programs.",
+                    "Recommended. Saves the evidence, then closes them.",
                     "kill",
                     true,
                 ),
                 c(
                     "Unfreeze them",
-                    "This time only: nothing gets trusted.",
+                    "Unfreeze them and give their internet back, this time only. Nothing gets trusted.",
                     "resume",
                     false,
                 ),
             ];
         }
-        if a.verdict.keep_running && a.did(&ACTION_BLOCK_PROGRAM) {
+        if a.verdict.keep_running && cut {
             return vec![c(
                 "Give it its internet back",
-                "Only once you've checked its extensions. Nothing gets trusted.",
+                "This time only, once you've checked its extensions. Nothing gets trusted.",
                 "resume",
                 false,
             )];
@@ -243,25 +253,27 @@ pub fn choices(a: &Alert) -> Vec<Choice> {
         return vec![];
     }
     if frozen {
+        let end = if cut {
+            "Recommended. Saves the evidence, then closes it. Its internet stays cut."
+        } else {
+            "Recommended. Saves the evidence, then closes it."
+        };
         let mine = if crate::trust::one_click(a) {
             c(
-                "It's mine",
-                "Unfreeze it and trust it for this from now on.",
+                "I trust this program",
+                "Unfreeze it, give its internet back, and stop alerting when it opens these decoys, from now on.",
                 "trust",
                 false,
             )
         } else {
-            c("It's mine", "Unfreeze it, this time only.", "resume", false)
-        };
-        return vec![
             c(
-                "End it",
-                "Recommended. Saves the evidence, then ends it. It stays blocked.",
-                "kill",
-                true,
-            ),
-            mine,
-        ];
+                "I trust this program",
+                "Unfreeze it and give its internet back, this time only.",
+                "resume",
+                false,
+            )
+        };
+        return vec![c("End it", end, "kill", true), mine];
     }
     if isolated {
         return vec![c(
@@ -276,11 +288,11 @@ pub fn choices(a: &Alert) -> Vec<Choice> {
     }
     let (_, why) = crate::trust::rule(a);
     let hint = if why.is_empty() {
-        "Trust it for this: no more alerts about it.".to_string()
+        "Stop alerting when it opens these decoys, from now on.".to_string()
     } else {
-        format!("Just this once: {why}.")
+        format!("Marks this alert answered, this time only: {why}.")
     };
-    vec![c("It's mine", &hint, "trust", false)]
+    vec![c("I trust this program", &hint, "trust", false)]
 }
 
 /// reassurance: what the alert means for the real secrets. Every bait is a
@@ -448,13 +460,6 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
         }),
         ..Default::default()
     };
-    if limited {
-        d.limited = true;
-        d.alert_count = 3;
-        d.open_count = 1;
-        d.state = Some(st);
-        return d;
-    }
     let alert = |id: &str, mins: i64, tier: &config::Tier, title: &str, exe: &str, bait: &str| {
         let t = now - Duration::minutes(mins);
         Alert {
@@ -544,6 +549,34 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
     );
     c.status = crate::alerts::STATUS_NOTED.into();
     d.alerts = vec![a, b, c];
+    if limited {
+        // What a non-administrator gets: the same PC boiled down to the
+        // public summary (counts, no names), read the way `ui::load_status`
+        // reads it.
+        let (healthy, total) = bait_counts(Some(&st));
+        let public = config::Public {
+            version: st.service_version.clone(),
+            heartbeat: st.heartbeat,
+            health: st.health.clone(),
+            baits: total,
+            baits_healthy: healthy,
+            auto_update: true,
+            update: st.update.clone(),
+            isolated_since: None,
+            frozen: st.frozen.len(),
+            blocked: st.blocked.len(),
+            alerts: d.alerts.len(),
+            open_alerts: d.alerts.iter().filter(|a| is_waiting(a)).count(),
+        };
+        let (cfg, view) = public.view();
+        d.cfg = Some(cfg);
+        d.state = Some(view);
+        d.limited = true;
+        d.alert_count = public.alerts;
+        d.open_count = public.open_alerts;
+        d.alerts.clear();
+        return d;
+    }
     d.state = Some(st);
     d
 }

@@ -170,7 +170,8 @@ fn demo_data_is_complete_and_made_up() {
     assert_eq!((l.alert_count, l.open_count), (3, 1));
     // One waits for an answer: it says so even without the details.
     let (b, why) = badge(&l, now);
-    assert_eq!(b, Badge::Review { critical: false });
+    // A program is held: the summary has no tiers, but that's a serious one.
+    assert_eq!(b, Badge::Review { critical: true });
     assert!(why.contains("Only an administrator"), "{why}");
 }
 
