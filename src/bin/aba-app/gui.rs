@@ -377,7 +377,7 @@ fn gap() -> f32 {
 
 /// card: a rounded surface filling the width it's given.
 fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
-    card_m(ui, if compact() { 16 } else { 20 }, add)
+    card_m(ui, if compact() { 14 } else { 20 }, add)
 }
 
 fn card_m<R>(ui: &mut Ui, m: i8, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
@@ -605,8 +605,13 @@ impl App {
                             // window's foot, short of leaving a card mostly
                             // empty. Heights are last frame's, without padding.
                             let tallest = self.col_h[0].max(self.col_h[1]);
-                            let room = ui.available_height() - 8.0;
-                            let target = tallest.max(room.min(tallest * 1.25));
+                            let room = ui.available_height() - 16.0;
+                            // The limited view has little to show: level only.
+                            let target = if d.limited {
+                                tallest
+                            } else {
+                                tallest.max(room.min(tallest * 1.25))
+                            };
                             let extra = [target - self.col_h[0], target - self.col_h[1]];
                             let left = (w - gap()) * 0.6;
                             let mut h = [0.0; 2];
@@ -617,28 +622,30 @@ impl App {
                                     Layout::top_down(egui::Align::Min),
                                     |ui| self.alerts(ui, &d, now, extra[0]),
                                 );
-                                h[0] = r.response.rect.height() - extra[0].max(0.0);
+                                h[0] = r.response.rect.height() - r.inner;
                                 let r = ui.allocate_ui_with_layout(
                                     vec2(ui.available_width(), 0.0),
                                     Layout::top_down(egui::Align::Min),
                                     |ui| {
-                                        health(ui, &d);
+                                        // Room to spare: the parts show from the start.
+                                        let roomy = !d.limited && self.selected.is_none();
+                                        health(ui, &d, roomy);
                                         ui.add_space(gap() - 8.0);
-                                        decoys(ui, &d, extra[1]);
+                                        decoys(ui, &d, extra[1])
                                     },
                                 );
-                                h[1] = r.response.rect.height() - extra[1].max(0.0);
+                                h[1] = r.response.rect.height() - r.inner;
                             });
                             if (h[0] - self.col_h[0]).abs() + (h[1] - self.col_h[1]).abs() > 0.5 {
                                 self.col_h = h;
                                 ui.ctx().request_repaint();
                             }
                         } else {
-                            self.alerts(ui, &d, now, 0.0);
+                            let _ = self.alerts(ui, &d, now, 0.0);
                             ui.add_space(gap() - 8.0);
-                            health(ui, &d);
+                            health(ui, &d, false);
                             ui.add_space(gap() - 8.0);
-                            decoys(ui, &d, 0.0);
+                            let _ = decoys(ui, &d, 0.0);
                         }
                     });
             });
@@ -666,12 +673,15 @@ impl App {
                 ui.vertical(|ui| {
                     ui.set_max_width(text_w);
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(
-                        RichText::new("A BETTER ANTIVIRUS")
-                            .font(semibold(11.5))
-                            .color(p.dim)
-                            .extra_letter_spacing(1.2),
-                    );
+                    // A short window: the name is in the title bar already.
+                    if !small {
+                        ui.label(
+                            RichText::new("A BETTER ANTIVIRUS")
+                                .font(semibold(11.5))
+                                .color(p.dim)
+                                .extra_letter_spacing(1.2),
+                        );
+                    }
                     let title = if loading {
                         "Checking…".to_string()
                     } else if b == Badge::Protected {
@@ -829,7 +839,7 @@ impl App {
 
     /// alerts draws the alerts card, `extra` taller than its content (the
     /// short limited view sits centred in it).
-    fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>, extra: f32) {
+    fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>, extra: f32) -> f32 {
         let p = Pal::of(ui);
         let above = if d.limited {
             (extra / 2.0).floor()
@@ -837,7 +847,6 @@ impl App {
             0.0
         };
         card(ui, |ui| {
-            let top = ui.min_rect().top();
             ui.horizontal(|ui| {
                 ui.label(icon(I_BELL, 15.0, p.dim));
                 card_title(ui, "Recent alerts");
@@ -874,8 +883,9 @@ impl App {
                     .color(p.dim),
                 );
             }
-            pad_to(ui, top, extra - above);
-        });
+            above + pad_to(ui, extra - above)
+        })
+        .inner
     }
 
     fn limited_alerts(&mut self, ui: &mut Ui, d: &StatusData) {
@@ -1530,14 +1540,22 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
                     |ui| {
                         card_m(ui, if compact() { 10 } else { 14 }, |ui| {
                             ui.horizontal(|ui| {
-                                round_icon(ui, ico, *c, 38.0);
+                                round_icon(ui, ico, *c, if compact() { 34.0 } else { 38.0 });
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 0.0;
-                                    ui.label(RichText::new(value).font(semibold(20.0)));
-                                    ui.add(
-                                        egui::Label::new(RichText::new(label).color(p.dim))
-                                            .truncate(),
-                                    );
+                                    let size = if compact() { 18.0 } else { 20.0 };
+                                    ui.label(RichText::new(value).font(semibold(size)));
+                                    // Too long: keep its last part whole ("waiting
+                                    // for you") rather than cut a word.
+                                    let body =
+                                        ui.style().text_styles[&egui::TextStyle::Body].clone();
+                                    let label = if fits(ui, label, &body) {
+                                        label.clone()
+                                    } else {
+                                        let last = label.rsplit(" · ").next().unwrap_or(label);
+                                        fit(ui, last, &body)
+                                    };
+                                    ui.label(RichText::new(label).color(p.dim));
                                 });
                             });
                         })
@@ -1554,12 +1572,12 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
 /// without administrator rights: the public summary has no names).
 /// decoys: the card, `extra` taller than its content (to end level with
 /// the card beside it).
-fn decoys(ui: &mut Ui, d: &StatusData, extra: f32) {
+fn decoys(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
     card(ui, |ui| {
-        let top = ui.min_rect().top();
         decoys_body(ui, d);
-        pad_to(ui, top, extra)
-    });
+        pad_to(ui, extra)
+    })
+    .inner
 }
 
 fn decoys_body(ui: &mut Ui, d: &StatusData) {
@@ -1649,7 +1667,7 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
 
 /// The health card: each check the service reports, and updates.
 /// The health card: each check the service reports, and updates.
-fn health(ui: &mut Ui, d: &StatusData) {
+fn health(ui: &mut Ui, d: &StatusData, roomy: bool) {
     let p = Pal::of(ui);
     card(ui, |ui| {
         ui.horizontal(|ui| {
@@ -1683,7 +1701,9 @@ fn health(ui: &mut Ui, d: &StatusData) {
         };
         // The whole line opens the list; it starts open when something's wrong.
         let key = ui.make_persistent_id(("health-open", bad > 0));
-        let open = ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(bad > 0);
+        let open = ui
+            .data(|m| m.get_temp::<bool>(key))
+            .unwrap_or(bad > 0 || (roomy && !compact()));
         let bg = ui.painter().add(Shape::Noop);
         let row = ui.horizontal(|ui| {
             ui.label(icon(ico, 14.0, c));
@@ -1718,7 +1738,9 @@ fn health(ui: &mut Ui, d: &StatusData) {
         if r.clicked() {
             ui.data_mut(|m| m.insert_temp(key, !open));
         }
+        let sp = ui.spacing().item_spacing.y;
         if open {
+            ui.spacing_mut().item_spacing.y = 3.0;
             let indent = ui.spacing().item_spacing.x + 14.0;
             for (ok, name, detail) in rows {
                 let mut t = egui::text::LayoutJob::default();
@@ -1741,6 +1763,7 @@ fn health(ui: &mut Ui, d: &StatusData) {
                 });
             }
         }
+        ui.spacing_mut().item_spacing.y = sp;
         ui.add_space(4.0);
         ui.separator();
         let auto = d.cfg.as_ref().is_some_and(|c| c.auto_update);
@@ -1767,14 +1790,16 @@ fn health(ui: &mut Ui, d: &StatusData) {
     });
 }
 
-/// pad_to: make a card's content `extra` taller than it is; returns the
-/// height it has without that.
-fn pad_to(ui: &mut Ui, top: f32, extra: f32) -> f32 {
-    let h = ui.min_rect().bottom() - top;
-    if extra > 0.5 {
-        ui.set_min_height(h + extra);
+/// pad_to: make a card's content about `extra` taller; returns how much
+/// taller it really got (spacing included), so the caller can take it off.
+fn pad_to(ui: &mut Ui, extra: f32) -> f32 {
+    let before = ui.min_rect().bottom();
+    // A real allocation: plain added space at the very end doesn't grow it.
+    let gap = ui.spacing().item_spacing.y;
+    if extra > gap + 0.5 {
+        ui.allocate_space(vec2(0.0, extra - gap));
     }
-    h
+    ui.min_rect().bottom() - before
 }
 
 #[cfg(test)]

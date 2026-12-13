@@ -37,7 +37,7 @@ pub fn run(
     let mut textures: HashMap<TextureId, (usize, usize, Vec<Color32>)> = HashMap::new();
     let mut last = None;
     // A few passes: fonts load after the first, layouts settle after the next.
-    for i in 0..4 {
+    for i in 0..8 {
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
