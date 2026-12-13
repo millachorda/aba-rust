@@ -764,14 +764,23 @@ fn timeline_bar(ui: &Ui, g: &G, tl: &[Moment], cut: bool) {
     );
     // A red tint over the time it ran free: from the first event, fading
     // in, up to the freeze.
+    // A short fade, then flat: a long faint ramp shows as bands once the
+    // picture is compressed.
+    let tint = p.red_fill.gamma_multiply(if p.dark { 0.13 } else { 0.07 });
+    let (x0, ramp) = (g.x(245.0) - g.l(30.0), g.l(150.0));
     kit::hgrad(
         ui,
+        Rect::from_min_max(pos2(x0, r.top() + 1.0), pos2(x0 + ramp, r.bottom() - 1.0)),
+        Color32::TRANSPARENT,
+        tint,
+    );
+    ui.painter().rect_filled(
         Rect::from_min_max(
-            pos2(g.x(245.0) - g.l(30.0), r.top() + 1.0),
+            pos2(x0 + ramp, r.top() + 1.0),
             pos2(split, r.bottom() - 1.0),
         ),
-        Color32::TRANSPARENT,
-        p.red_fill.gamma_multiply(if p.dark { 0.16 } else { 0.08 }),
+        0.0,
+        tint,
     );
     if frozen_at.is_some() {
         let right = Rect::from_min_max(pos2(split, r.min.y), r.max);

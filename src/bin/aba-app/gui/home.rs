@@ -282,10 +282,15 @@ impl App {
         if d.limited && matches!(b, Badge::Review { .. }) {
             let word = if frozen { "Frozen." } else { "Caught." };
             // The way to see it is the button below the line: say it once.
-            let line = why
+            let mut line = why
                 .replace("Restart with administrator rights to see which one.", "")
                 .trim()
                 .to_string();
+            // No timeout: the service holds it until someone answers
+            // (procinfo/hold.rs; only a stopped service ends the hold).
+            if frozen {
+                line.push_str(" It stays frozen until you decide.");
+            }
             return (word.into(), line);
         }
         match b {
@@ -328,7 +333,7 @@ impl App {
             None => (
                 None,
                 "Hidden here".to_string(),
-                "Still running.\nRestart as administrator to see your level.".to_string(),
+                "Your level still applies.\nRestart as administrator to see it.".to_string(),
             ),
         };
         art::dial(ui, g.p(1380.0, 210.0), g.l(92.0), at, p);
@@ -410,7 +415,9 @@ impl App {
         for (i, (value, label, lead)) in tiles.iter().enumerate() {
             let x0 = 1218.0 + 112.0 * i as f32;
             let tr = g.r(x0, 477.0, x0 + 100.0, 655.0);
-            let (fill, fg) = if *lead {
+            // While something is frozen, the count isn't the news.
+            let held = d.state.as_ref().is_some_and(|s| !s.frozen.is_empty());
+            let (fill, fg) = if *lead && !held {
                 (p.green_fill, p.on_green)
             } else {
                 (p.raised, p.text)
@@ -421,13 +428,17 @@ impl App {
             ui.painter().rect_filled(
                 ib,
                 g.cr(18.0),
-                if *lead {
+                if *lead && !held {
                     Color32::from_rgb(0x10, 0x2a, 0x1b)
                 } else {
                     p.card
                 },
             );
-            let ic = if *lead { Color32::WHITE } else { p.text };
+            let ic = if *lead && !held {
+                Color32::WHITE
+            } else {
+                p.text
+            };
             match i {
                 0 => art::hook(ui, ib.center(), g.l(20.0), ic),
                 1 => kit::glyph(ui, ib.center(), kit::I_PASTE, g.l(30.0), ic),

@@ -874,9 +874,16 @@ fn trusted_line(r: &aba::config::IgnoreRule, names: &HashMap<String, String>) ->
     {
         what = format!("Any version signed by {rest}");
     }
-    if !r.note.is_empty() {
-        what = format!("{what} \u{b7} {}", r.note);
-    }
+    // Where it came from: `aba trust` writes "trusted <date> from alert
+    // <id>"; `aba ignore add` writes the --note given, or nothing.
+    let from = if r.note.starts_with("trusted") && r.note.contains("alert") {
+        "trusted from an alert".to_string()
+    } else if r.note.is_empty() {
+        "added by you".to_string()
+    } else {
+        format!("added by you: {}", r.note)
+    };
+    what = format!("{what} \u{b7} {from}");
     capital(&what)
 }
 
@@ -900,6 +907,18 @@ mod tests {
             super::trusted_line(&r, &Default::default()),
             "Any version signed by Demo Backup Ltd \u{b7} all baits \u{b7} trusted from an alert"
         );
+        let dated = aba::config::IgnoreRule {
+            note: "trusted 2026-12-13 from alert 20261213-a1b2c3".into(),
+            ..r.clone()
+        };
+        assert!(
+            super::trusted_line(&dated, &Default::default()).ends_with("trusted from an alert")
+        );
+        let mine = aba::config::IgnoreRule {
+            note: String::new(),
+            ..r
+        };
+        assert!(super::trusted_line(&mine, &Default::default()).ends_with("added by you"));
     }
 
     #[test]
