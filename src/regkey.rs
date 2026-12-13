@@ -8,7 +8,7 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::Registry::{
     HKEY, KEY_ALL_ACCESS, REG_DWORD, REG_EXPAND_SZ, REG_MULTI_SZ, REG_OPTION_NON_VOLATILE,
     REG_QWORD, REG_SAM_FLAGS, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteKeyW,
-    RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    RegDeleteValueW, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
 use windows::core::{HSTRING, PWSTR};
 
@@ -253,6 +253,12 @@ impl Key {
 
     pub(crate) fn set_dword(&self, name: &str, v: u32) -> windows::core::Result<()> {
         self.set_value(name, REG_DWORD, &v.to_le_bytes())
+    }
+
+    /// Deletes one value: `registry.Key.DeleteValue`.
+    pub(crate) fn delete_value(&self, name: &str) -> windows::core::Result<()> {
+        // SAFETY: plain Win32 call.
+        win(unsafe { RegDeleteValueW(self.0, &HSTRING::from(name)) })
     }
 }
 

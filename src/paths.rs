@@ -30,6 +30,12 @@ const DATA_DIR_NAME: &str = "FileAccessMonitor";
 pub const CLI_EXE: &str = "aba.exe";
 /// Identical copy the service runs from.
 pub const SERVICE_EXE: &str = "famsvc.exe";
+/// Port-only: ABA's window and tray icon (src/bin/aba-app), installed next to
+/// aba.exe when it sits next to the aba.exe that installs.
+pub const APP_EXE: &str = "aba-app.exe";
+/// Next to the installing aba.exe (or in the program folder): leave the app out,
+/// now and on later installs (upstream's install.ps1 writes it for ABA_NO_APP).
+pub const APP_OFF: &str = "aba-app.off";
 
 /// Windows compares file names ignoring case.
 const FOLD_CASE: bool = true;
@@ -80,6 +86,9 @@ fn program_files() -> String {
 
 pub fn installed_cli() -> String {
     join(&[&install_dir(), CLI_EXE])
+}
+pub fn installed_app() -> String {
+    join(&[&install_dir(), APP_EXE])
 }
 pub fn installed_service() -> String {
     join(&[&install_dir(), SERVICE_EXE])

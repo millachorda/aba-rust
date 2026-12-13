@@ -15,7 +15,9 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize, IPersistFile,
 };
-use windows::Win32::System::Registry::{HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE,
+};
 use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, IShellLinkW, ShellLink};
 use windows::core::{HSTRING, Interface};
 
@@ -50,6 +52,8 @@ pub(super) struct AppEntry {
     pub(super) menu_dir: String,
     /// the installed aba.exe
     pub(super) exe: String,
+    /// the installed aba-app.exe: the main shortcut opens it when it's there
+    pub(super) app: String,
     /// the program folder
     pub(super) dir: String,
 }
@@ -67,6 +71,7 @@ fn system_app_entry() -> anyhow::Result<AppEntry> {
         key_path: uninstall_key_path(),
         menu_dir: menu,
         exe: paths::installed_cli(),
+        app: paths::installed_app(),
         dir: paths::install_dir(),
     })
 }
@@ -160,9 +165,15 @@ impl AppEntry {
     pub(super) fn register(&self, version: &str) -> anyhow::Result<()> {
         self.write_key(version)?;
         fs::create_dir_all(&self.menu_dir)?;
+        // Port-only: the window when it's installed, else the terminal dashboard.
+        let target = if fs::metadata(&self.app).is_ok_and(|m| m.is_file()) {
+            &self.app
+        } else {
+            &self.exe
+        };
         create_shortcut(
             &self.shortcut(),
-            &self.exe,
+            target,
             "",
             &self.dir,
             "See whether you're protected and what touched your baits",
@@ -319,4 +330,53 @@ fn create_shortcut(
             .with_context(|| format!("create shortcut {lnk}"))?;
     }
     Ok(())
+}
+
+/// Port-only: where aba-app.exe is set to start at sign-in (in the tray).
+/// Under HKCU of whoever installs: with UAC that's the person signed in.
+pub(super) const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+/// Autostart is the "start at sign-in" value. Tests point it somewhere harmless.
+pub(super) struct Autostart {
+    pub(super) root: HKEY,
+    pub(super) key_path: String,
+}
+
+impl Autostart {
+    pub(super) fn system() -> Autostart {
+        Autostart {
+            root: HKEY_CURRENT_USER,
+            key_path: RUN_KEY.into(),
+        }
+    }
+
+    /// The command line it runs: the app, closed to the tray.
+    pub(super) fn command(app: &str) -> String {
+        format!("\"{app}\" --tray")
+    }
+
+    pub(super) fn set(&self, app: &str) -> anyhow::Result<()> {
+        let k = Key::create_with(self.root, &self.key_path, KEY_SET_VALUE)?;
+        k.set_string(APP_NAME, &Autostart::command(app))?;
+        Ok(())
+    }
+
+    pub(super) fn get(&self) -> Option<String> {
+        Key::open(self.root, &self.key_path, KEY_QUERY_VALUE)
+            .ok()?
+            .get_string(APP_NAME)
+    }
+
+    /// remove: gone already is fine.
+    pub(super) fn remove(&self) -> anyhow::Result<()> {
+        let k = match Key::open(self.root, &self.key_path, KEY_SET_VALUE) {
+            Ok(k) => k,
+            Err(e) if not_exist(&e) => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        match k.delete_value(APP_NAME) {
+            Err(e) if !not_exist(&e) => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
 }
