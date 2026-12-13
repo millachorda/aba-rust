@@ -5,9 +5,10 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::ops::Deref;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, Once};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::dns::{DNS_CLASS_IN, DNS_TYPE_A, DNS_TYPE_AAAA, RCODE_FORM_ERR, RCODE_REFUSED};
 use super::server::MAX_CONNS;
@@ -732,4 +733,37 @@ fn trap_port_taken() {
     let tr = run(Trap::new(LOCALHOST, 0, vec![taken, 0]));
     let st = tr.status();
     assert!(st.pool.len() == 1 && st.failed.len() == 1, "{st:?}");
+}
+
+#[test]
+fn trap_stop_is_prompt_and_frees_ports() {
+    setup();
+    let tr = run(Trap::new(LOCALHOST, 0, vec![0, 0]));
+    let st = tr.status();
+    let dns: SocketAddr = st.dns.parse().unwrap();
+    let t = Instant::now();
+    tr.stop();
+    assert!(
+        t.elapsed() < Duration::from_secs(1),
+        "stop took {:?}",
+        t.elapsed()
+    );
+    for a in &st.pool {
+        TcpListener::bind(a).unwrap_or_else(|e| panic!("{a} still taken: {e}"));
+    }
+    UdpSocket::bind(dns).unwrap_or_else(|e| panic!("DNS {dns} still taken: {e}"));
+}
+
+#[test]
+fn trap_idle_does_not_spin() {
+    let (tr, caught) = start_trap();
+    std::thread::sleep(Duration::from_millis(50)); // let the thread reach its wait
+    let before = tr.wakes.load(Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(300));
+    let after = tr.wakes.load(Ordering::Relaxed);
+    assert_eq!(after, before, "the idle trap woke {} times", after - before);
+    // And it still works.
+    let mut c = dial(&tr);
+    c.write_all(format!("{XMRIG_LOGIN}\n").as_bytes()).unwrap();
+    wait(&caught);
 }
