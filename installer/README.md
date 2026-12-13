@@ -20,6 +20,7 @@ it away again. So Setup puts no files on the PC and registers no uninstaller of 
 | `aba.iss` | The Inno Setup script: pages, wording, and the call to `aba.exe install`. |
 | `build.ps1` | `powershell -File installer\build.ps1`: compiles `aba.iss` (port of aba-go's `installer/build`). Call it once per built `aba.exe` (`-Arch amd64\|arm64 -Bin … -Version vX.Y.Z`), or with `-Preview`. |
 | `-X64Only` | Port-only: `build.ps1 -Arch amd64 -Bin <aba.exe> -Version vX.Y.Z -X64Only` builds `ABA-Setup.exe` from the x64 `aba.exe` alone (Arm64 PCs run it under emulation). For a PC without the MSVC Arm64 tools. |
+| `-App` | Port-only: the `aba-app.exe` (ABA's window and tray icon) for that architecture, `aba-app.exe` next to `-Bin` by default. Setup extracts it next to `aba.exe` so `aba install` installs it, and its finish page offers "Open A Better Antivirus". |
 | `get-inno.ps1` | Fetches the Inno Setup compiler (one fixed version, SHA-256 checked, no admin rights). |
 | `verify.ps1` | Checks a GoReleaser `dist\` folder: the installer is in `SHA256SUMS.txt` and holds the published `aba.exe` files. |
 | `test.ps1` | Installs, checks and uninstalls for real. **CI runners only.** |

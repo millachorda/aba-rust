@@ -17,7 +17,8 @@
 ;
 ;   /DAppVersion=v1.2.3         the version of the aba.exe inside
 ;   /DAppVersionNumeric=1.2.3   the same as numbers, for the file properties
-;   /DBinDir=<folder>           holds aba-amd64.exe and aba-arm64.exe
+;   /DBinDir=<folder>           holds aba-amd64.exe and aba-arm64.exe, and
+;                               aba-app-amd64.exe and aba-app-arm64.exe (the window)
 ;   /DOutDir=<folder>           where ABA-Setup.exe goes
 ;   /DPreview                   a look-only build: it carries no aba.exe and
 ;                               can't install anything (see README.md)
@@ -37,12 +38,15 @@
   #endif
   #ifdef X64Only
     ; Port-only: one x64 aba.exe (Arm64 PCs run it under emulation).
-    #if !FileExists(AddBackslash(BinDir) + "aba-amd64.exe")
-      #error BinDir must hold aba-amd64.exe
+    #if !FileExists(AddBackslash(BinDir) + "aba-amd64.exe") || !FileExists(AddBackslash(BinDir) + "aba-app-amd64.exe")
+      #error BinDir must hold aba-amd64.exe and aba-app-amd64.exe
     #endif
   #else
     #if !FileExists(AddBackslash(BinDir) + "aba-amd64.exe") || !FileExists(AddBackslash(BinDir) + "aba-arm64.exe")
       #error BinDir must hold aba-amd64.exe and aba-arm64.exe
+    #endif
+    #if !FileExists(AddBackslash(BinDir) + "aba-app-amd64.exe") || !FileExists(AddBackslash(BinDir) + "aba-app-arm64.exe")
+      #error BinDir must hold aba-app-amd64.exe and aba-app-arm64.exe
     #endif
   #endif
 #endif
@@ -62,6 +66,8 @@
 ; Where ABA puts itself (internal/paths). Low-profile names, on purpose.
 #define ProgramDir "{commonpf}\File Access Monitor"
 #define InstalledExe ProgramDir + "\aba.exe"
+; Port-only: ABA's window and tray icon, which aba install puts next to aba.exe.
+#define InstalledApp ProgramDir + "\aba-app.exe"
 #define DataDir "{commonappdata}\FileAccessMonitor"
 
 [Setup]
@@ -138,20 +144,27 @@ Source: "{#AddBackslash(BinDir)}aba-amd64.exe"; Flags: dontcopy
 #ifndef X64Only
 Source: "{#AddBackslash(BinDir)}aba-arm64.exe"; Flags: dontcopy
 #endif
+; Port-only: the window. aba install takes it from next to aba.exe, as aba-app.exe.
+Source: "{#AddBackslash(BinDir)}aba-app-amd64.exe"; Flags: dontcopy
+#ifndef X64Only
+Source: "{#AddBackslash(BinDir)}aba-app-arm64.exe"; Flags: dontcopy
+#endif
 ; aba install puts it in place, from next to the aba.exe it runs.
 Source: "{#PoolsFile}"; Flags: dontcopy
 
 [Run]
 ; Offered on the last page. --elevated-pause keeps the test's window open at
 ; the end so the result can be read. The test needs administrator rights, which
-; Setup already has; the dashboard doesn't, so it opens as the person signed in.
+; Setup already has; the window and the dashboard don't, so they open as the
+; person signed in. The dashboard is offered only when the window isn't there.
 Filename: "{#InstalledExe}"; Parameters: "test --elevated-pause"; Description: "Run the safe test: watch ABA catch a harmless fake stealer"; Flags: postinstall nowait skipifsilent runascurrentuser
-Filename: "{#InstalledExe}"; Description: "Open the dashboard"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "{#InstalledApp}"; Description: "Open A Better Antivirus"; Flags: postinstall nowait skipifsilent; Check: AppInstalled
+Filename: "{#InstalledExe}"; Description: "Open the dashboard"; Flags: postinstall nowait skipifsilent unchecked; Check: not AppInstalled
 #else
 [Run]
 ; Look-only build: the same two boxes, wired to nothing.
 Filename: "{sys}\cmd.exe"; Parameters: "/c rem"; Description: "Run the safe test: watch ABA catch a harmless fake stealer"; Flags: postinstall nowait skipifsilent runhidden
-Filename: "{sys}\cmd.exe"; Parameters: "/c rem"; Description: "Open the dashboard"; Flags: postinstall nowait skipifsilent runhidden unchecked
+Filename: "{sys}\cmd.exe"; Parameters: "/c rem"; Description: "Open A Better Antivirus"; Flags: postinstall nowait skipifsilent runhidden
 #endif
 
 [Code]
@@ -296,6 +309,12 @@ begin
   end else if C1 <> C2 then begin
     if C1 < C2 then Result := -1 else Result := 1;
   end;
+end;
+
+// Port-only: the window is installed (the finish page offers to open it).
+function AppInstalled: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{#InstalledApp}'));
 end;
 
 function ProgramDir: String;
@@ -885,7 +904,7 @@ end;
 #else
 function RunAba(var Problem: String): Boolean;
 var
-  Name, Exe: String;
+  Name, AppName, Exe: String;
   Code: Integer;
 begin
   Result := False;
@@ -894,15 +913,23 @@ begin
   // before it is started.
 #ifdef X64Only
   Name := 'aba-amd64.exe';
+  AppName := 'aba-app-amd64.exe';
 #else
-  if IsArm64 then
-    Name := 'aba-arm64.exe'
-  else
+  if IsArm64 then begin
+    Name := 'aba-arm64.exe';
+    AppName := 'aba-app-arm64.exe';
+  end else begin
     Name := 'aba-amd64.exe';
+    AppName := 'aba-app-amd64.exe';
+  end;
 #endif
   try
     ExtractTemporaryFile(Name);
     ExtractTemporaryFile('miner-pools.txt');
+    // aba install looks for the window next to itself, under this name.
+    ExtractTemporaryFile(AppName);
+    if not RenameFile(ExpandConstant('{tmp}\') + AppName, ExpandConstant('{tmp}\aba-app.exe')) then
+      RaiseException('couldn''t name aba-app.exe');
   except
     Problem := 'Setup couldn''t unpack its files: ' + GetExceptionMessage;
     Exit;

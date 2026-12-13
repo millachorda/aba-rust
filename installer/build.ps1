@@ -4,8 +4,10 @@
 
 .DESCRIPTION
   Call it once per built aba.exe (x64 and Arm64). Each call checks the program's
-  machine type and stages it as bin\aba-<arch>.exe; once both are there, it runs
-  the Inno Setup compiler and prints the SHA-256 of the three files.
+  machine type and stages it as bin\aba-<arch>.exe, and aba-app.exe (the window,
+  -App, next to -Bin by default) as bin\aba-app-<arch>.exe; once both
+  architectures are there, it runs the Inno Setup compiler and prints the SHA-256
+  of the files.
   -Preview builds ABA-Setup-preview.exe: the wizard only, with no aba.exe inside.
   With ABA_WINDOWS_SIGNING set, every file is signed with -SignScript (PowerShell 7).
 
@@ -16,6 +18,8 @@
 param(
     [ValidateSet('', 'amd64', 'arm64')][string]$Arch = '',
     [string]$Bin = '',
+    # Port-only: ABA's window and tray icon for this architecture (default: aba-app.exe next to -Bin).
+    [string]$App = '',
     [string]$Version = '',
     [string]$Out = (Join-Path 'dist' 'installer'),
     [string]$Script = (Join-Path 'installer' 'aba.iss'),
@@ -78,6 +82,8 @@ if ($Preview) {
     exit 0
 }
 if (-not $Arch -or -not $Bin -or -not $Version) { throw 'need -Arch amd64|arm64, -Bin <aba.exe> and -Version <vX.Y.Z> (or -Preview)' }
+if (-not $App) { $App = Join-Path (Split-Path $Bin) 'aba-app.exe' }
+if (-not (Test-Path $App)) { throw "$App doesn't exist: build it (cargo build --release builds both) or pass -App <aba-app.exe>" }
 
 # One build at a time per output folder (the x64 and Arm64 calls may run together).
 $lock = Join-Path $Out '.lock'
@@ -92,13 +98,20 @@ try {
     Invoke-Sign $Bin
     $m = Get-Machine $Bin
     if ($m -ne $machines[$Arch]) { throw ("{0} is not built for {1} (machine type 0x{2:x4})" -f $Bin, $Arch, $m) }
+    Invoke-Sign $App
+    $m = Get-Machine $App
+    if ($m -ne $machines[$Arch]) { throw ("{0} is not built for {1} (machine type 0x{2:x4})" -f $App, $Arch, $m) }
+    # The app first: a staged aba-<arch>.exe is what says this architecture is ready.
+    $dst = Join-Path $binDir "aba-app-$Arch.exe"
+    Copy-Item $App "$dst.part" -Force
+    Move-Item "$dst.part" $dst -Force
     $dst = Join-Path $binDir "aba-$Arch.exe"
     Copy-Item $Bin "$dst.part" -Force
     Move-Item "$dst.part" $dst -Force
     if ($X64Only -and $Arch -ne 'amd64') { throw '-X64Only needs -Arch amd64' }
     foreach ($a in $machines.Keys) {
         if ($X64Only -and $a -eq 'arm64') { continue }
-        if (-not (Test-Path (Join-Path $binDir "aba-$a.exe"))) {
+        if (-not (Test-Path (Join-Path $binDir "aba-$a.exe")) -or -not (Test-Path (Join-Path $binDir "aba-app-$a.exe"))) {
             Write-Host "installer: kept the $Arch aba.exe; waiting for $a"
             exit 0
         }
@@ -106,8 +119,8 @@ try {
     Invoke-Compile $Out $binDir $Version $false $X64Only.IsPresent
     $setup = Join-Path $Out 'ABA-Setup.exe'
     Invoke-Sign $setup
-    $files = @((Join-Path $binDir 'aba-amd64.exe'), (Join-Path $binDir 'aba-arm64.exe'), $setup)
-    if ($X64Only) { $files = @($files[0], $files[2]) }
+    $files = @((Join-Path $binDir 'aba-amd64.exe'), (Join-Path $binDir 'aba-app-amd64.exe'), (Join-Path $binDir 'aba-arm64.exe'), (Join-Path $binDir 'aba-app-arm64.exe'), $setup)
+    if ($X64Only) { $files = @($files[0], $files[1], $files[4]) }
     foreach ($f in $files) {
         Write-Host ("installer: {0}  {1}" -f (Get-FileHash -Algorithm SHA256 $f).Hash.ToLower(), (Split-Path $f -Leaf))
     }
