@@ -137,7 +137,8 @@ Tests Go que dependen de algo exclusivo de Go y se reescriben con la misma inten
 
 ## Huecos conocidos frente al plan
 
-- CPU en reposo: el bucle `accept` de `minertrap` comprueba cada 25 ms mientras la trampa está activa (igual que la estructura del Go, pero no es CPU ~0). Medir en la VM.
+- CPU en reposo: resuelto. `minertrap` espera en un solo `WSAPoll` sin timeout (antes sondeaba cada 25 ms). Medir en la VM.
+- `aba completion` (comando oculto de cobra) no portado: necesitaría también `__complete`.
 - El commit `Merge branch 'port/cli-tools'` no pasa clippy por sí solo (código muerto hasta la fusión de `cli-views`, el siguiente commit).
 
 ## Registro de sesiones
@@ -145,3 +146,4 @@ Tests Go que dependen de algo exclusivo de Go y se reescriben con la misma inten
 - 2026-12-12: Fase 0 completa.
 - 2026-12-13: olas 7-11 portadas (notify, install, update, ui, service, cli, main), tests de integración e instalador. Todo el Go relevante portado; falta todo lo de la VM.
 - 2026-12-13: revisión de interbloqueos (ninguno) y de pánicos en rutas del servicio (4 arreglados). Kit de VM en `vm/` (README, simuladores, `run-round.ps1`, `compare.ps1`), sin ejecutar. `cargo build --release` compila (aba.exe 10,4 MB).
+- 2026-12-13: instalador x64 (`-X64Only`), enlaces al repo del port, actualizador cerrado sin canal propio, `minertrap` sin sondeo, plazos de Go restaurados (`httpx::with_deadline`), `escape_arg` y helper de registro únicos (`regkey`), CLI más fiel a cobra/pflag (elección de comando, bools de pflag, `%q`). Repo público: https://github.com/millachorda/aba-rust
