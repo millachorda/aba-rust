@@ -419,19 +419,20 @@ pub fn send_test(p: &PhoneConfig) -> anyhow::Result<()> {
 /// Go: `notify.NewSender(p, notify.NewDialCache(cache)).Send(ctx, notify.Message{...})`
 /// with a 30 s context.
 fn send_notify(p: &PhoneConfig, cache: BTreeMap<String, Vec<String>>) -> anyhow::Result<()> {
-    // Go's 30 s context: the sender's own connect/request timeouts (8 s/20 s) stay under it.
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    crate::notify::new_sender(p.clone(), crate::notify::new_dial_cache(cache)).send(
-        &cancel,
-        crate::notify::Message {
-            title: "A Better Antivirus is set up".into(),
-            body: format!(
-                "Phone alerts work: if something takes the bait on your {}, you'll hear about it here.",
-                platform::PC
-            ),
-            priority: 3,
-        },
-    )
+    let snd = crate::notify::new_sender(p.clone(), crate::notify::new_dial_cache(cache));
+    crate::httpx::with_deadline(None, std::time::Duration::from_secs(30), |c| {
+        snd.send(
+            c,
+            crate::notify::Message {
+                title: "A Better Antivirus is set up".into(),
+                body: format!(
+                    "Phone alerts work: if something takes the bait on your {}, you'll hear about it here.",
+                    platform::PC
+                ),
+                priority: 3,
+            },
+        )
+    })
 }
 
 /// ourBaits returns IDs of baits currently in state (so our own decoy folders

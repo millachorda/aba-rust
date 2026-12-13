@@ -27,8 +27,9 @@ const SIX_HOURS: Duration = Duration::from_secs(6 * 3600);
 
 /// fetch_pools downloads this version's list of mining pools and installs it.
 fn fetch_pools() -> anyhow::Result<()> {
-    // shortcut: no 2 min deadline as Go's ctx; httpx's 5 min request timeout bounds it.
-    let b = crate::update::pools(&std::sync::atomic::AtomicBool::new(false), version())?;
+    let b = crate::httpx::with_deadline(None, Duration::from_secs(2 * 60), |c| {
+        crate::update::pools(c, version())
+    })?;
     minertrap::parse_pools(&b)?;
     let tmp = format!("{}.part", minertrap::pools_file());
     fs::write(&tmp, &b)?;
