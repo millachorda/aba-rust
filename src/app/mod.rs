@@ -806,6 +806,7 @@ pub fn demo(limited: bool, quiet: bool, now: DateTime<Local>) -> StatusData {
             blocked: st.blocked.len(),
             alerts: d.alerts.len(),
             open_alerts: d.alerts.iter().filter(|a| is_waiting(a)).count(),
+            ..Default::default()
         };
         let (cfg, view) = public.view();
         d.cfg = Some(cfg);

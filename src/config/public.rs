@@ -11,7 +11,7 @@ use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
 use super::{BaitState, BlockedProgram, FrozenProcess, HealthItem, Isolation, State, UpdateStatus};
-use super::{Config, protect, write_json_atomic};
+use super::{Config, PublicAlert, protect, write_json_atomic};
 use crate::gojson::{gotime, null_default};
 use crate::paths;
 
@@ -58,6 +58,20 @@ pub struct Public {
     /// Not yet answered.
     #[serde(rename = "openAlerts")]
     pub open_alerts: usize,
+
+    // ABA 0.12.3 fields its public source doesn't have.
+    #[serde(rename = "updateChannel", skip_serializing_if = "String::is_empty")]
+    pub update_channel: String,
+    /// Programs cut off from the internet, when known.
+    #[serde(rename = "cutOff", skip_serializing_if = "Option::is_none")]
+    pub cut_off: Option<usize>,
+    /// Baits waiting to be planted, when known.
+    #[serde(rename = "waiting", skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<usize>,
+    #[serde(rename = "latest", skip_serializing_if = "Option::is_none")]
+    pub latest: Option<PublicAlert>,
+    #[serde(rename = "trayOff", skip_serializing_if = "std::ops::Not::not")]
+    pub tray_off: bool,
 }
 
 /// MakePublic boils config and state down to what's safe to show.

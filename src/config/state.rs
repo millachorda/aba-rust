@@ -6,7 +6,9 @@ use anyhow::Context;
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
-use super::{protect, write_json_atomic};
+use super::{
+    BaitOwners, ClientDir, UndoState, WaitingBait, WeeklyState, no_time, protect, write_json_atomic,
+};
 use crate::gojson::{gotime, null_default};
 use crate::paths;
 
@@ -81,6 +83,62 @@ pub struct State {
         deserialize_with = "null_default"
     )]
     pub recorder_dirs: Vec<String>,
+
+    // ABA 0.12.3 fields its public source doesn't have (more.rs).
+    #[serde(
+        rename = "registryAuditOriginal",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub registry_audit_original: Option<u32>,
+    /// Frozen by instant freeze, waiting for the service to decide.
+    #[serde(
+        rename = "pending",
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_default"
+    )]
+    pub pending: Vec<FrozenProcess>,
+    #[serde(
+        rename = "clientRules",
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_default"
+    )]
+    pub client_dirs: Vec<ClientDir>,
+    #[serde(
+        rename = "baitOwners",
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "null_default"
+    )]
+    pub bait_owners: BaitOwners,
+    #[serde(
+        rename = "formerFileIds",
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "null_default"
+    )]
+    pub former_file_ids: BTreeMap<String, String>,
+    #[serde(rename = "protected", skip_serializing_if = "String::is_empty")]
+    pub protected: String,
+    #[serde(rename = "appNews", skip_serializing_if = "String::is_empty")]
+    pub app_news: String,
+    #[serde(
+        rename = "appNewsSince",
+        with = "gotime",
+        skip_serializing_if = "no_time"
+    )]
+    pub app_news_since: Option<DateTime<Local>>,
+    #[serde(rename = "appRefreshed", skip_serializing_if = "String::is_empty")]
+    pub app_refreshed: String,
+    #[serde(rename = "whatsNewBase", skip_serializing_if = "String::is_empty")]
+    pub whats_new_base: String,
+    #[serde(rename = "weekly", skip_serializing_if = "WeeklyState::is_zero")]
+    pub weekly: WeeklyState,
+    #[serde(rename = "undo", skip_serializing_if = "Option::is_none")]
+    pub undo: Option<UndoState>,
+    #[serde(
+        rename = "waiting",
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "null_default"
+    )]
+    pub waiting: BTreeMap<String, WaitingBait>,
 }
 
 /// UpdateStatus records what the auto-updater last did.
@@ -131,6 +189,9 @@ pub struct BaitState {
     pub created_at: Option<DateTime<Local>>,
     #[serde(rename = "lastCheck", with = "gotime")]
     pub last_check: Option<DateTime<Local>>,
+    /// The user (SID) it was planted for, on a PC with several.
+    #[serde(rename = "owner", skip_serializing_if = "String::is_empty")]
+    pub owner: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

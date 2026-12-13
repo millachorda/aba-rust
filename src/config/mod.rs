@@ -2,11 +2,13 @@
 //! read and written safely by the service (SYSTEM) and the elevated CLI at the
 //! same time (Go: `internal/config`).
 
+mod more;
 mod protect;
 mod public;
 mod secrets;
 mod state;
 
+pub use more::*;
 pub use protect::set_sddl;
 pub use public::*;
 pub use secrets::*;
@@ -428,6 +430,34 @@ pub struct Config {
     /// evidence folder (see package autopsy). It's taken unless switched off.
     #[serde(rename = "noMemoryImage", skip_serializing_if = "is_false")]
     pub no_memory_image: bool,
+
+    // Fields of ABA 0.12.3's config that its public source doesn't have
+    // (src/config/more.rs).
+    /// "stable" or "beta".
+    #[serde(rename = "updateChannel", skip_serializing_if = "String::is_empty")]
+    pub update_channel: String,
+    #[serde(rename = "netShield", skip_serializing_if = "NetShield::is_zero")]
+    pub net_shield: NetShield,
+    #[serde(rename = "undo", skip_serializing_if = "Undo::is_zero")]
+    pub undo: Undo,
+    /// A summary of the week by phone alert.
+    #[serde(rename = "weeklySummary", skip_serializing_if = "is_false")]
+    pub weekly_summary: bool,
+    #[serde(
+        rename = "weeklySince",
+        with = "gotime",
+        skip_serializing_if = "no_time"
+    )]
+    pub weekly_since: Option<DateTime<Local>>,
+    /// No icon in the taskbar's corner.
+    #[serde(rename = "trayOff", skip_serializing_if = "is_false")]
+    pub tray_off: bool,
+    /// Open the window at sign-in.
+    #[serde(rename = "openAtStartup", skip_serializing_if = "is_false")]
+    pub open_at_startup: bool,
+    /// Don't trust AI coding agents going through files.
+    #[serde(rename = "noAgentTrust", skip_serializing_if = "is_false")]
+    pub no_agent_trust: bool,
 }
 
 /// `null` is Go's nil map; a nil slice inside it reads as empty too.

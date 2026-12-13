@@ -8,6 +8,7 @@
 
 pub mod alerts;
 pub mod app;
+pub mod appapi;
 pub mod autopsy;
 pub mod baits;
 pub mod canary;
