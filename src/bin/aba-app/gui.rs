@@ -399,6 +399,15 @@ fn state_chip(ui: &mut Ui, a: &Alert) {
         });
 }
 
+/// The detail panel's fade, over the last lines in view.
+const FADE: f32 = 24.0;
+
+thread_local! {
+    /// While the detail panel's scroll content is laid out: its top (screen y)
+    /// and the height in view, for section() to keep headings off the fold.
+    static FOLD: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) };
+}
+
 thread_local! {
     /// A short window (900x600 and the like): tighter spacing so the page fits
     /// without scrolling. Set once per frame from the space the page gets.
@@ -1169,8 +1178,31 @@ impl App {
             self.selected = None;
         }
         ui.add_space(4.0);
-        // The title, as wide as the panel (it's under the close button).
-        ui.add(egui::Label::new(RichText::new(&a.title).font(semibold(20.0))).wrap());
+        // The title, as wide as the panel (it's under the close button), but
+        // never one word alone on its last line: then it wraps a word sooner.
+        let font = semibold(20.0);
+        let max = ui.available_width();
+        let mut w = max;
+        let lone = |w: f32| {
+            let g = ui
+                .painter()
+                .layout(a.title.clone(), font.clone(), p.text, w);
+            g.rows.len() > 1
+                && !g
+                    .rows
+                    .last()
+                    .is_some_and(|r| r.glyphs.iter().any(|g| g.chr == ' '))
+        };
+        while lone(w) && w > max * 0.5 {
+            w -= 4.0;
+        }
+        if lone(w) {
+            w = max;
+        }
+        ui.allocate_ui_with_layout(vec2(w, 0.0), Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_max_width(w);
+            ui.add(egui::Label::new(RichText::new(&a.title).font(font)).wrap());
+        });
         let when = a.time.map_or(String::new(), |t| {
             format!("{} ({})", t.format("%a %-d %b %Y, %H:%M"), app::ago(t, now))
         });
@@ -1211,10 +1243,13 @@ impl App {
             bar_inner_margin: 12.0,
             ..egui::style::ScrollStyle::solid()
         };
+        let view_h = ui.available_height();
         let out = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .show(ui, |ui| {
+                // Content y, not screen y: the same at every scroll offset.
+                FOLD.with(|f| f.set(Some((ui.min_rect().top(), view_h))));
                 // Where the last answer (trusting it, or letting it run) sits.
                 let mut last_choice: Option<egui::Rect> = None;
                 // What happened, in one sentence, then what it means.
@@ -1281,13 +1316,14 @@ impl App {
                 detail_body(ui, a, p, tc);
                 // Room past the end, so the last line clears the fade.
                 ui.add_space(48.0);
+                FOLD.with(|f| f.set(None));
                 last_choice
             });
         // More below: the last lines fade out instead of being cut.
         let r = out.inner_rect;
         if out.state.clamped_offset().y + r.height() < out.content_size.y - 1.0 {
             let fade =
-                egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 24.0), r.right_bottom());
+                egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - FADE), r.right_bottom());
             let mut mesh = egui::Mesh::default();
             let clear = p.surface.gamma_multiply(0.0);
             mesh.colored_vertex(fade.left_top(), clear);
@@ -1590,6 +1626,14 @@ fn fit_w(ui: &Ui, text: &str, font: &FontId, max: f32) -> String {
 fn section(ui: &mut Ui, title: &str) {
     let p = Pal::of(ui);
     ui.add_space(12.0);
+    // A heading never sits half-faded at the panel's first fold: one that
+    // would reach into the fade starts below the fold instead.
+    if let Some((top, view_h)) = FOLD.with(|f| f.get()) {
+        let y = ui.cursor().top() - top;
+        if y + 18.0 > view_h - FADE && y < view_h {
+            ui.add_space(view_h - y + 8.0);
+        }
+    }
     ui.label(
         RichText::new(title.to_uppercase())
             .font(semibold(11.5))
@@ -1831,9 +1875,14 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
             ui.label(RichText::new(line).color(p.dim));
             if opened > 0 {
                 ui.label(RichText::new("·").color(p.dim));
-                let c = hit.iter().find_map(|h| h.2).unwrap_or(p.dim);
-                ui.label(RichText::new(format!("{opened} opened")).color(c))
+                ui.label(RichText::new(format!("{opened} opened")).color(p.dim))
                     .on_hover_text("Decoys opened in the alerts listed");
+            }
+            // Only what waits for you in its severity's colour.
+            let waiting: Vec<Color32> = hit.iter().filter_map(|h| h.2).collect();
+            if let Some(&c) = waiting.first() {
+                ui.label(RichText::new("·").color(p.dim));
+                ui.label(RichText::new(format!("{} waiting for you", waiting.len())).color(c));
             }
         });
         return;
