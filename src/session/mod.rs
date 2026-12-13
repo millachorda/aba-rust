@@ -290,7 +290,7 @@ pub(crate) fn command_line(exe: &str, args: &[&str]) -> Vec<u16> {
 
 /// Go's `syscall.EscapeArg`: quotes s for the Windows command-line parser
 /// (CommandLineToArgvW rules).
-fn escape_arg(s: &str) -> String {
+pub(crate) fn escape_arg(s: &str) -> String {
     if s.is_empty() {
         return "\"\"".into();
     }
@@ -458,6 +458,8 @@ mod tests {
             (r"C:\Program Files\a\", r#""C:\Program Files\a\\""#),
             (r#"a"b"#, r#"a\"b"#),
             (r#"a\"b c"#, r#""a\\\"b c""#),
+            (r#"a "b""#, r#""a \"b\"""#),
+            (r#"a"b\"#, r#"a\"b\"#),
         ] {
             assert_eq!(escape_arg(s), want, "{s}");
         }

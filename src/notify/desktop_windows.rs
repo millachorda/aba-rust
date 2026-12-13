@@ -9,6 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{MESSAGEBOX_STYLE, MessageBoxW, SW_
 use windows::core::{HSTRING, w};
 
 use super::{MB_SET_FOREGROUND, MB_TOPMOST};
+use crate::session::escape_arg;
 
 /// Whether this build may put something on the real desktop. Never under
 /// `cargo test` (a live ABA runs on the developer's PC), unless a manual test
@@ -108,43 +109,6 @@ pub fn run_elevated(exe: &str, args: &[&str]) -> anyhow::Result<()> {
         return Err(windows::core::Error::from_thread().into());
     }
     Ok(())
-}
-
-/// Go's `syscall.EscapeArg`: quotes s for the Windows command-line parser
-/// (CommandLineToArgvW rules). (A copy of the private one in `session`.)
-fn escape_arg(s: &str) -> String {
-    if s.is_empty() {
-        return "\"\"".into();
-    }
-    let needs_backslash = s.contains(['"', '\\']);
-    let has_space = s.contains([' ', '\t']);
-    if !needs_backslash && !has_space {
-        return s.into();
-    }
-    if !needs_backslash {
-        return format!("\"{s}\"");
-    }
-    let mut b = String::with_capacity(s.len() + 2);
-    if has_space {
-        b.push('"');
-    }
-    let mut slashes = 0;
-    for c in s.chars() {
-        match c {
-            '\\' => slashes += 1,
-            '"' => {
-                b.extend(std::iter::repeat_n('\\', slashes + 1));
-                slashes = 0;
-            }
-            _ => slashes = 0,
-        }
-        b.push(c);
-    }
-    if has_space {
-        b.extend(std::iter::repeat_n('\\', slashes));
-        b.push('"');
-    }
-    b
 }
 
 /// vouchLabel names what vouches for a program, in an alert's details.

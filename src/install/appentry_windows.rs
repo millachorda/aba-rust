@@ -20,7 +20,8 @@ use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, IShellLinkW, ShellLink}
 use windows::core::{HSTRING, Interface};
 
 use super::Step;
-use super::install_windows::{RegKey, known_folder, not_exist};
+use super::install_windows::known_folder;
+use crate::regkey::{Key, delete_key, not_exist};
 use crate::{gofs, paths};
 
 /// AppName is what ABA is called in Windows' "Installed apps" list and in the
@@ -147,13 +148,13 @@ impl AppEntry {
             &self.dir,
             "Every program ABA caught, and what it did, in your web browser",
         )?;
-        let k = RegKey::open(self.root, &self.key_path, KEY_SET_VALUE)?;
+        let k = Key::open(self.root, &self.key_path, KEY_SET_VALUE)?;
         k.set_dword(REPORTS_MADE, 1)?;
         Ok(())
     }
 
     pub(super) fn registered(&self) -> bool {
-        RegKey::open(self.root, &self.key_path, KEY_QUERY_VALUE).is_ok()
+        Key::open(self.root, &self.key_path, KEY_QUERY_VALUE).is_ok()
     }
 
     pub(super) fn register(&self, version: &str) -> anyhow::Result<()> {
@@ -175,7 +176,7 @@ impl AppEntry {
         }
         self.write_key(version)?;
         // An install from before there were reports gets their shortcut now, once.
-        let k = RegKey::open(self.root, &self.key_path, KEY_QUERY_VALUE)?;
+        let k = Key::open(self.root, &self.key_path, KEY_QUERY_VALUE)?;
         let made = k.get_integer(REPORTS_MADE).is_ok();
         drop(k);
         if made {
@@ -186,7 +187,7 @@ impl AppEntry {
     }
 
     pub(super) fn write_key(&self, version: &str) -> anyhow::Result<()> {
-        let k = RegKey::create(self.root, &self.key_path, KEY_QUERY_VALUE | KEY_SET_VALUE)?;
+        let k = Key::create_with(self.root, &self.key_path, KEY_QUERY_VALUE | KEY_SET_VALUE)?;
         for (name, v) in [
             ("DisplayName", APP_NAME.to_string()),
             (
@@ -212,7 +213,7 @@ impl AppEntry {
             k.set_dword("EstimatedSize", kb)?;
         }
         // The day ABA was first listed; an update or a repair doesn't move it.
-        if k.get_string("InstallDate").is_err() {
+        if k.get_string_value("InstallDate").is_err() {
             k.set_string("InstallDate", &Local::now().format("%Y%m%d").to_string())?;
         }
         Ok(())
@@ -220,7 +221,7 @@ impl AppEntry {
 
     pub(super) fn unregister(&self) -> anyhow::Result<()> {
         let mut errs: Vec<String> = Vec::new();
-        if let Err(e) = RegKey::delete(self.root, &self.key_path)
+        if let Err(e) = delete_key(self.root, &self.key_path)
             && !not_exist(&e)
         {
             errs.push(e.to_string());

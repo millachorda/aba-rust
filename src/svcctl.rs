@@ -33,6 +33,7 @@ use windows::Win32::System::Services::{
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
+use crate::session::escape_arg;
 use crate::{paths, winsec};
 
 /// A human-readable service state.
@@ -134,39 +135,6 @@ fn state_of(s: SERVICE_STATUS_CURRENT_STATE) -> State {
         SERVICE_STOP_PENDING => State::Stopping,
         _ => State::Unknown,
     }
-}
-
-/// Go's `syscall.EscapeArg`: quotes `s` for a Windows command line only if needed.
-fn escape_arg(s: &str) -> String {
-    if s.is_empty() {
-        return "\"\"".into();
-    }
-    let has_space = s.contains([' ', '\t']);
-    if !s.contains(['"', '\\']) {
-        return if has_space {
-            format!("\"{s}\"")
-        } else {
-            s.into()
-        };
-    }
-    let mut out = String::from(if has_space { "\"" } else { "" });
-    let mut slashes = 0;
-    for c in s.chars() {
-        match c {
-            '\\' => slashes += 1,
-            '"' => {
-                out.push_str(&"\\".repeat(slashes + 1));
-                slashes = 0;
-            }
-            _ => slashes = 0,
-        }
-        out.push(c);
-    }
-    if has_space {
-        out.push_str(&"\\".repeat(slashes));
-        out.push('"');
-    }
-    out
 }
 
 /// Registers the service to run `exe` at boot, as LocalSystem, restarting
@@ -598,20 +566,6 @@ mod tests {
             others > 0,
             "nobody but admins can see the service: `aba status` would break without admin rights"
         );
-    }
-
-    #[test]
-    fn escape_arg_matches_go() {
-        assert_eq!(escape_arg(r"C:\aba\aba.exe"), r"C:\aba\aba.exe");
-        assert_eq!(
-            escape_arg(r"C:\Program Files\ABA\aba.exe"),
-            r#""C:\Program Files\ABA\aba.exe""#
-        );
-        assert_eq!(escape_arg(""), r#""""#);
-        assert_eq!(escape_arg(r#"a "b""#), r#""a \"b\"""#);
-        assert_eq!(escape_arg(r"a b\"), r#""a b\\""#);
-        assert_eq!(escape_arg(r#"a"b\"#), r#"a\"b\"#);
-        assert_eq!(escape_arg("a b"), r#""a b""#);
     }
 
     /// On a real service (needs admin rights): what Windows gives a new service

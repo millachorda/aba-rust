@@ -14,7 +14,7 @@ use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::core::{HSTRING, Interface};
 
 use super::appentry_windows::{AppEntry, Com};
-use super::install_windows::RegKey;
+use crate::regkey::{Key, delete_key};
 use crate::{gofs, paths};
 
 /// The entry plus what cleans up after it.
@@ -25,7 +25,7 @@ struct TestEntry {
 
 impl Drop for TestEntry {
     fn drop(&mut self) {
-        let _ = RegKey::delete(self.e.root, &self.e.key_path);
+        let _ = delete_key(self.e.root, &self.e.key_path);
     }
 }
 
@@ -74,12 +74,12 @@ const NUMBERS: &[&str] = &["NoModify", "NoRepair", "EstimatedSize"];
 
 /// Go reads every value; the entry's values are known, so they're asked by name.
 fn read_key(e: &AppEntry) -> (HashMap<String, String>, HashMap<String, u64>) {
-    let k = RegKey::open(e.root, &e.key_path, KEY_QUERY_VALUE)
+    let k = Key::open(e.root, &e.key_path, KEY_QUERY_VALUE)
         .unwrap_or_else(|err| panic!("the Installed apps entry is missing: {err}"));
     let mut strs = HashMap::new();
     let mut nums = HashMap::new();
     for n in STRINGS {
-        if let Ok((s, _)) = k.get_string(n) {
+        if let Ok((s, _)) = k.get_string_value(n) {
             strs.insert(n.to_string(), s);
         }
     }
@@ -208,7 +208,7 @@ fn refresh_app_after_an_update() {
     let e = test_entry("refresh");
     e.register("v1.0.0").unwrap();
     // Installed a while ago, and the owner removed the shortcut since.
-    RegKey::open(e.root, &e.key_path, KEY_SET_VALUE)
+    Key::open(e.root, &e.key_path, KEY_SET_VALUE)
         .unwrap()
         .set_string("InstallDate", "20200102")
         .unwrap();

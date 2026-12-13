@@ -7,14 +7,12 @@ use std::time::Duration;
 
 use anyhow::bail;
 use windows::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, LPARAM, WIN32_ERROR, WPARAM,
+    ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, LPARAM, WIN32_ERROR, WPARAM,
 };
 use windows::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, REG_EXPAND_SZ,
-    REG_OPTION_NON_VOLATILE, REG_QWORD, REG_SAM_FLAGS, REG_SZ, REG_VALUE_TYPE, RegCloseKey,
-    RegCreateKeyExW, RegDeleteKeyW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_EXPAND_SZ, REG_SZ,
 };
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::UI::Shell::{
@@ -28,6 +26,7 @@ use windows::core::{GUID, HSTRING, PCWSTR, w};
 
 use super::{Step, detail, go_remove, remove_all};
 use crate::config::{self, UserInfo};
+use crate::regkey::Key;
 use crate::{gofs, paths, procinfo, winsec};
 
 /// `CREATE_NO_WINDOW`: helper programs run without a console window.
@@ -264,148 +263,6 @@ fn migrate_legacy() -> anyhow::Result<String> {
     ))
 }
 
-// ---- registry ----
-
-/// An open registry key, closed when dropped (Go's `registry.Key`).
-pub(super) struct RegKey(HKEY);
-
-impl Drop for RegKey {
-    fn drop(&mut self) {
-        // SAFETY: self.0 was opened by RegOpenKeyExW or RegCreateKeyExW.
-        let _ = unsafe { RegCloseKey(self.0) };
-    }
-}
-
-fn win(r: WIN32_ERROR) -> windows::core::Result<()> {
-    if r == ERROR_SUCCESS {
-        Ok(())
-    } else {
-        Err(r.into())
-    }
-}
-
-/// Go's `registry.ErrNotExist`.
-pub(super) fn not_exist(e: &windows::core::Error) -> bool {
-    e.code() == ERROR_FILE_NOT_FOUND.to_hresult()
-}
-
-impl RegKey {
-    pub(super) fn open(
-        root: HKEY,
-        path: &str,
-        sam: REG_SAM_FLAGS,
-    ) -> windows::core::Result<RegKey> {
-        let mut k = HKEY::default();
-        // SAFETY: k is a valid out pointer.
-        win(unsafe { RegOpenKeyExW(root, &HSTRING::from(path), None, sam, &mut k) })?;
-        Ok(RegKey(k))
-    }
-
-    pub(super) fn create(
-        root: HKEY,
-        path: &str,
-        sam: REG_SAM_FLAGS,
-    ) -> windows::core::Result<RegKey> {
-        let mut k = HKEY::default();
-        // SAFETY: k is a valid out pointer.
-        win(unsafe {
-            RegCreateKeyExW(
-                root,
-                &HSTRING::from(path),
-                None,
-                None,
-                REG_OPTION_NON_VOLATILE,
-                sam,
-                None,
-                &mut k,
-                None,
-            )
-        })?;
-        Ok(RegKey(k))
-    }
-
-    /// `registry.DeleteKey`.
-    pub(super) fn delete(root: HKEY, path: &str) -> windows::core::Result<()> {
-        // SAFETY: plain Win32 call.
-        win(unsafe { RegDeleteKeyW(root, &HSTRING::from(path)) })
-    }
-
-    fn query(&self, name: &str) -> windows::core::Result<(Vec<u8>, REG_VALUE_TYPE)> {
-        let name = HSTRING::from(name);
-        let (mut typ, mut n) = (REG_VALUE_TYPE::default(), 0u32);
-        // SAFETY: first call sizes, second fills a buffer of n bytes.
-        unsafe {
-            win(RegQueryValueExW(
-                self.0,
-                &name,
-                None,
-                Some(&mut typ),
-                None,
-                Some(&mut n),
-            ))?;
-            let mut buf = vec![0u8; n as usize];
-            win(RegQueryValueExW(
-                self.0,
-                &name,
-                None,
-                Some(&mut typ),
-                Some(buf.as_mut_ptr()),
-                Some(&mut n),
-            ))?;
-            buf.truncate(n as usize);
-            Ok((buf, typ))
-        }
-    }
-
-    /// `GetStringValue`: a REG_SZ or REG_EXPAND_SZ value, and which it is.
-    pub(super) fn get_string(&self, name: &str) -> anyhow::Result<(String, REG_VALUE_TYPE)> {
-        let (b, typ) = self.query(name)?;
-        if typ != REG_SZ && typ != REG_EXPAND_SZ {
-            bail!("registry value {name} is not a string");
-        }
-        let w: Vec<u16> = b
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .take_while(|&c| c != 0)
-            .collect();
-        Ok((String::from_utf16_lossy(&w), typ))
-    }
-
-    /// `GetIntegerValue`: a REG_DWORD or REG_QWORD value.
-    pub(super) fn get_integer(&self, name: &str) -> anyhow::Result<u64> {
-        let (b, typ) = self.query(name)?;
-        match typ {
-            REG_DWORD if b.len() >= 4 => Ok(u32::from_le_bytes(b[..4].try_into()?) as u64),
-            REG_QWORD if b.len() >= 8 => Ok(u64::from_le_bytes(b[..8].try_into()?)),
-            _ => bail!("registry value {name} is not an integer"),
-        }
-    }
-
-    fn set(&self, name: &str, typ: REG_VALUE_TYPE, data: &[u8]) -> windows::core::Result<()> {
-        // SAFETY: data is a valid slice.
-        win(unsafe { RegSetValueExW(self.0, &HSTRING::from(name), None, typ, Some(data)) })
-    }
-
-    fn set_wide(&self, name: &str, typ: REG_VALUE_TYPE, v: &str) -> windows::core::Result<()> {
-        let b: Vec<u8> = v
-            .encode_utf16()
-            .chain([0])
-            .flat_map(u16::to_le_bytes)
-            .collect();
-        self.set(name, typ, &b)
-    }
-
-    pub(super) fn set_string(&self, name: &str, v: &str) -> windows::core::Result<()> {
-        self.set_wide(name, REG_SZ, v)
-    }
-
-    pub(super) fn set_dword(&self, name: &str, v: u32) -> windows::core::Result<()> {
-        self.set(name, REG_DWORD, &v.to_le_bytes())
-    }
-}
-
 // ---- PATH ----
 
 const ENV_KEY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
@@ -419,8 +276,8 @@ pub fn remove_from_path(dir: &str) -> anyhow::Result<()> {
 }
 
 fn edit_path(dir: &str, add: bool) -> anyhow::Result<()> {
-    let k = RegKey::open(HKEY_LOCAL_MACHINE, ENV_KEY, KEY_QUERY_VALUE | KEY_SET_VALUE)?;
-    let (cur, typ) = k.get_string("Path")?;
+    let k = Key::open(HKEY_LOCAL_MACHINE, ENV_KEY, KEY_QUERY_VALUE | KEY_SET_VALUE)?;
+    let (cur, typ) = k.get_string_value("Path")?;
     let Some(val) = edited_path(&cur, dir, add) else {
         return Ok(());
     };
