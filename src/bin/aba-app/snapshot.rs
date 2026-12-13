@@ -120,12 +120,8 @@ fn raster(
         (clip.max.x * PPP).min(w as f32),
         (clip.max.y * PPP).min(h as f32),
     );
-    for tri in m.indices.chunks_exact(3) {
-        let v = [
-            &m.vertices[tri[0] as usize],
-            &m.vertices[tri[1] as usize],
-            &m.vertices[tri[2] as usize],
-        ];
+    for tri in m.indices.as_chunks::<3>().0 {
+        let v = tri.map(|i| &m.vertices[i as usize]);
         let p: Vec<(f32, f32)> = v.iter().map(|v| (v.pos.x * PPP, v.pos.y * PPP)).collect();
         let area = (p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[2].0 - p[0].0) * (p[1].1 - p[0].1);
         if area.abs() < 1e-6 {

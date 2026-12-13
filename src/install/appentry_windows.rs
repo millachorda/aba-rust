@@ -361,6 +361,7 @@ impl Autostart {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn get(&self) -> Option<String> {
         Key::open(self.root, &self.key_path, KEY_QUERY_VALUE)
             .ok()?

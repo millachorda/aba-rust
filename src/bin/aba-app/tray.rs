@@ -180,8 +180,10 @@ fn icon(t: &mut Tray, b: Badge) -> HICON {
         let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64);
         let rgba = app::shield_rgba(size as u32, b.rgb(), b == Badge::Protected);
         let bgra: Vec<u8> = rgba
-            .chunks_exact(4)
-            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b, a]| [b, g, r, a])
             .collect();
         // All-zero AND mask: the alpha channel does the shape.
         let mask = vec![0u8; (size as usize).div_ceil(16) * 2 * size as usize];
