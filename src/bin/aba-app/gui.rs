@@ -987,6 +987,8 @@ impl App {
         );
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
+            // Shown, so a cut-off last line reads as "more below".
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .show(ui, |ui| {
                 for line in app::reassurance(a) {
                     hang(ui, icon(I_CHECK, 13.0, p.good), RichText::new(line));
