@@ -87,7 +87,7 @@ Esto solo compila y copia. No ejecuta nada de ABA ni ningún simulador.
 En una PowerShell normal (sin administrador). Necesitas Go para compilar el ABA de Go:
 
 ```powershell
-$repo = 'C:\Users\ikerm\Desktop\Aplicaciones\A better Antivirus'
+$repo = 'C:\ruta\a\A better Antivirus'
 $drop = 'C:\abavm-drop'
 New-Item -ItemType Directory -Force "$drop\go", "$drop\rust", "$drop\sims", "$drop\kit" | Out-Null
 
@@ -261,7 +261,7 @@ instantánea como en el paso 7.
 En el PC (no necesita administrador; solo lee):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\ikerm\Desktop\Aplicaciones\A better Antivirus\aba-rust\vm\compare.ps1' -Results C:\abavm-results
+powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\ruta\a\A better Antivirus\aba-rust\vm\compare.ps1' -Results C:\abavm-results
 ```
 
 - **Comportamiento:** muestra los campos que cambian entre Go y Rust. Con `-All` muestra
