@@ -153,7 +153,10 @@ fn raster(
             .ceil() as i64;
         for y in miny.max(0)..maxy.min(h as i64) {
             for x in minx.max(0)..maxx.min(w as i64) {
-                let (sx, sy) = (x as f32 + 0.5, y as f32 + 0.5);
+                // Nudged off the exact pixel centre so a sample never lands on an
+                // edge two triangles share (it'd be blended twice: a visible seam).
+                // shortcut: not a real top-left fill rule; fine for snapshots.
+                let (sx, sy) = (x as f32 + 0.500_37, y as f32 + 0.500_71);
                 if sx < cx0 || sx >= cx1 || sy < cy0 || sy >= cy1 {
                     continue;
                 }

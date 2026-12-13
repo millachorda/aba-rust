@@ -926,13 +926,19 @@ begin
   try
     ExtractTemporaryFile(Name);
     ExtractTemporaryFile('miner-pools.txt');
-    // aba install looks for the window next to itself, under this name.
-    ExtractTemporaryFile(AppName);
-    if not RenameFile(ExpandConstant('{tmp}\') + AppName, ExpandConstant('{tmp}\aba-app.exe')) then
-      RaiseException('couldn''t name aba-app.exe');
   except
     Problem := 'Setup couldn''t unpack its files: ' + GetExceptionMessage;
     Exit;
+  end;
+  // aba install looks for the window next to itself, under this name. Without
+  // it ABA still installs, as aba install does: just no window.
+  try
+    ExtractTemporaryFile(AppName);
+    DeleteFile(ExpandConstant('{tmp}\aba-app.exe'));
+    if not RenameFile(ExpandConstant('{tmp}\') + AppName, ExpandConstant('{tmp}\aba-app.exe')) then
+      Log('Couldn''t name aba-app.exe; installing without the window');
+  except
+    Log('Couldn''t unpack the window: ' + GetExceptionMessage);
   end;
   Exe := ExpandConstant('{tmp}\') + Name;
   Log('Running ' + Name + ' install (already set up: ' + YesNo(Existing) + ')');

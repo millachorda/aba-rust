@@ -310,9 +310,24 @@ fn chip(ui: &mut Ui, text: &str, c: Color32) {
         });
 }
 
+thread_local! {
+    /// A short window (900x600 and the like): tighter spacing so the page fits
+    /// without scrolling. Set once per frame from the space the page gets.
+    static COMPACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn compact() -> bool {
+    COMPACT.with(|c| c.get())
+}
+
+/// gap is the space between cards: 16, or 12 in a short window.
+fn gap() -> f32 {
+    if compact() { 12.0 } else { 16.0 }
+}
+
 /// card: a rounded surface filling the width it's given.
 fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
-    card_m(ui, 20, add)
+    card_m(ui, if compact() { 16 } else { 20 }, add)
 }
 
 fn card_m<R>(ui: &mut Ui, m: i8, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
@@ -496,13 +511,14 @@ impl App {
         egui::CentralPanel::default()
             .frame(Frame::new().fill(p.bg).inner_margin(Margin::same(24)))
             .show(ui, |ui| {
+                COMPACT.with(|c| c.set(ui.available_height() < 640.0));
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let t = ctx.input(|i| i.time) as f32;
                         let pulse = pulsing.then(|| (t % 1.6) / 1.6);
                         self.hero(ui, &d, b, &why, now, pulse);
-                        ui.add_space(16.0);
+                        ui.add_space(gap());
                         if d.at.is_none() {
                             return;
                         }
@@ -511,12 +527,12 @@ impl App {
                             return;
                         }
                         tiles(ui, &d);
-                        ui.add_space(16.0);
+                        ui.add_space(gap());
                         let w = ui.available_width();
                         if w >= 760.0 {
-                            let left = (w - 16.0) * 0.62;
+                            let left = (w - gap()) * 0.62;
                             ui.horizontal_top(|ui| {
-                                ui.spacing_mut().item_spacing.x = 16.0;
+                                ui.spacing_mut().item_spacing.x = gap();
                                 ui.allocate_ui_with_layout(
                                     vec2(left, 0.0),
                                     Layout::top_down(egui::Align::Min),
@@ -530,7 +546,7 @@ impl App {
                             });
                         } else {
                             self.alerts(ui, &d, now);
-                            ui.add_space(16.0);
+                            ui.add_space(gap());
                             health(ui, &d);
                         }
                     });
@@ -554,15 +570,24 @@ impl App {
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 20.0;
-                paint_shield(ui, 72.0, if loading { p.dim } else { c }, b, pulse);
+                let small = compact();
+                paint_shield(
+                    ui,
+                    if small { 60.0 } else { 72.0 },
+                    if loading { p.dim } else { c },
+                    b,
+                    pulse,
+                );
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(
-                        RichText::new("A BETTER ANTIVIRUS")
-                            .font(semibold(11.5))
-                            .color(p.dim)
-                            .extra_letter_spacing(1.2),
-                    );
+                    if !small {
+                        ui.label(
+                            RichText::new("A BETTER ANTIVIRUS")
+                                .font(semibold(11.5))
+                                .color(p.dim)
+                                .extra_letter_spacing(1.2),
+                        );
+                    }
                     let title = if loading {
                         "Checking…"
                     } else if b == Badge::Protected {
@@ -570,7 +595,8 @@ impl App {
                     } else {
                         b.label()
                     };
-                    ui.label(RichText::new(title).font(semibold(28.0)).color(if loading {
+                    let size = if small { 24.0 } else { 28.0 };
+                    ui.label(RichText::new(title).font(semibold(size)).color(if loading {
                         p.text
                     } else {
                         c
@@ -697,11 +723,13 @@ impl App {
                 for a in &d.alerts {
                     self.alert_row(ui, a, now);
                 }
-                ui.label(
-                    RichText::new("Select an alert to see what happened and what ABA did.")
-                        .small()
-                        .color(p.dim),
-                );
+                if !compact() {
+                    ui.label(
+                        RichText::new("Select an alert to see what happened and what ABA did.")
+                            .small()
+                            .color(p.dim),
+                    );
+                }
             }
         });
     }
@@ -990,12 +1018,15 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
         section(ui, "Program");
         {
             {
+                // Key on the left in a fixed column, the value wrapping beside it.
                 let mut row = |k: &str, v: String| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.label(RichText::new(k).size(12.5).color(p.dim));
-                    ui.add(egui::Label::new(v).wrap());
-                    ui.add_space(6.0);
-                    ui.spacing_mut().item_spacing.y = 8.0;
+                    ui.horizontal_top(|ui| {
+                        ui.allocate_ui(vec2(76.0, 0.0), |ui| {
+                            ui.set_min_width(76.0);
+                            ui.label(RichText::new(k).color(p.dim));
+                        });
+                        ui.add(egui::Label::new(v).wrap());
+                    });
                 };
                 row("Name", format!("{} (pid {})", a.exe_name(), pr.pid));
                 if !pr.image.is_empty() {
@@ -1023,16 +1054,20 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
     }
     if !a.actions.is_empty() {
         section(ui, "What ABA did");
-        for r in &a.actions {
-            ui.horizontal_wrapped(|ui| {
-                if r.ok {
-                    ui.label(icon(I_CHECK, 13.0, p.good));
-                    ui.label(r.action.done(&r.detail));
-                } else {
-                    ui.label(icon(I_CROSS, 13.0, p.bad));
-                    ui.label(format!("Couldn't {}: {}", r.action.verb(), r.detail));
-                }
-            });
+        // Done on one line ("Froze it  Killed it"); failures each on their own.
+        ui.horizontal_wrapped(|ui| {
+            for r in a.actions.iter().filter(|r| r.ok) {
+                ui.label(icon(I_CHECK, 13.0, p.good));
+                ui.label(r.action.done(&r.detail));
+                ui.add_space(10.0);
+            }
+        });
+        for r in a.actions.iter().filter(|r| !r.ok) {
+            hang(
+                ui,
+                icon(I_CROSS, 13.0, p.bad),
+                RichText::new(format!("Couldn't {}: {}", r.action.verb(), r.detail)),
+            );
         }
         if a.latency_ms > 0 {
             ui.label(
@@ -1154,7 +1189,7 @@ fn tiles(ui: &mut Ui, d: &StatusData) {
         ),
     ];
     let cols = if ui.available_width() >= 640.0 { 4 } else { 2 };
-    let gap = 16.0;
+    let gap = gap();
     let w = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
     for row in items.chunks(cols) {
         ui.horizontal_top(|ui| {
@@ -1164,7 +1199,7 @@ fn tiles(ui: &mut Ui, d: &StatusData) {
                     vec2(w, 0.0),
                     Layout::top_down(egui::Align::Min),
                     |ui| {
-                        card_m(ui, 14, |ui| {
+                        card_m(ui, if compact() { 10 } else { 14 }, |ui| {
                             ui.horizontal(|ui| {
                                 round_icon(ui, ico, *c, 38.0);
                                 ui.vertical(|ui| {
@@ -1207,12 +1242,30 @@ fn health(ui: &mut Ui, d: &StatusData) {
             }
         }
         for (ok, name, detail) in rows {
+            let mark = icon(
+                if ok { I_CHECK } else { I_CROSS },
+                14.0,
+                if ok { p.good } else { p.bad },
+            );
+            if compact() {
+                // One line each: the name, then what it says, dimmed.
+                let mut t = egui::text::LayoutJob::default();
+                t.append(&name, 0.0, egui::TextFormat::simple(semibold(14.0), p.text));
+                if !detail.is_empty() {
+                    t.append(
+                        &format!("  ·  {detail}"),
+                        0.0,
+                        egui::TextFormat::simple(egui::FontId::proportional(12.5), p.dim),
+                    );
+                }
+                ui.horizontal(|ui| {
+                    ui.label(mark);
+                    ui.add(egui::Label::new(t).truncate());
+                });
+                continue;
+            }
             ui.horizontal(|ui| {
-                ui.label(icon(
-                    if ok { I_CHECK } else { I_CROSS },
-                    14.0,
-                    if ok { p.good } else { p.bad },
-                ));
+                ui.label(mark);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.label(RichText::new(name).font(semibold(14.0)));
