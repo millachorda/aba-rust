@@ -121,7 +121,7 @@ pub fn badge(d: &StatusData, now: DateTime<Local>) -> (Badge, String) {
                 if !why.is_empty() {
                     why.push(' ');
                 }
-                why + "Windows only lets administrators see which program it was."
+                why + "Only an administrator can see which program."
             }
         };
         return (Badge::Review { critical }, why);

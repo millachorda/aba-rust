@@ -175,7 +175,7 @@ fn demo_data_is_complete_and_made_up() {
     assert_eq!(b, Badge::Review { critical: true });
     assert_eq!(
         why,
-        "Frozen and offline. Windows only lets administrators see which program it was."
+        "Frozen and offline. Only an administrator can see which program."
     );
 }
 

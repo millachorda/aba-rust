@@ -623,8 +623,8 @@ impl App {
                             // takes the difference. Which cards go where keeps
                             // that difference small, so no card is left empty:
                             // alerts | health + decoys, or, with administrator
-                            // rights missing (short alerts card), alerts +
-                            // decoys | health with its parts shown.
+                            // rights missing (short alerts card), alerts |
+                            // health with its parts shown, decoys below both.
                             let tallest = self.col_h[0].max(self.col_h[1]);
                             let extra = [
                                 (tallest - self.col_h[0]).max(0.0),
@@ -637,15 +637,7 @@ impl App {
                                 let r = ui.allocate_ui_with_layout(
                                     vec2(left, 0.0),
                                     Layout::top_down(egui::Align::Min),
-                                    |ui| {
-                                        if d.limited {
-                                            let _ = self.alerts(ui, &d, now, 0.0);
-                                            ui.add_space(gap() - 8.0);
-                                            decoys(ui, &d, extra[0])
-                                        } else {
-                                            self.alerts(ui, &d, now, extra[0])
-                                        }
-                                    },
+                                    |ui| self.alerts(ui, &d, now, extra[0]),
                                 );
                                 h[0] = r.response.rect.height() - r.inner;
                                 let r = ui.allocate_ui_with_layout(
@@ -666,6 +658,10 @@ impl App {
                             if (h[0] - self.col_h[0]).abs() + (h[1] - self.col_h[1]).abs() > 0.5 {
                                 self.col_h = h;
                                 ui.ctx().request_repaint();
+                            }
+                            if d.limited {
+                                ui.add_space(gap() - 8.0);
+                                let _ = decoys(ui, &d, 0.0);
                             }
                         } else {
                             let _ = self.alerts(ui, &d, now, 0.0);
@@ -733,7 +729,14 @@ impl App {
                         ui.label(RichText::new("Reading ABA's status…").color(p.dim));
                         return;
                     }
-                    ui.add(egui::Label::new(RichText::new(why).size(15.0)).wrap());
+                    ui.add(
+                        egui::Label::new(RichText::new(why).size(if compact() {
+                            14.0
+                        } else {
+                            15.0
+                        }))
+                        .wrap(),
+                    );
                 });
                 let r = ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if loading {
