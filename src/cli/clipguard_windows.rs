@@ -38,11 +38,9 @@ pub(super) fn commands() -> Vec<Command> {
         Command::new("clipboard-free").hide(true).arg(pids_arg()),
         // Run by the guard as the person, to save and put back their
         // clipboard: see clipbait::run_keeper.
-        Command::new("clipboard-keeper").hide(true).arg(
-            Arg::new("op")
-                .value_name("save|restore")
-                .required(true),
-        ),
+        Command::new("clipboard-keeper")
+            .hide(true)
+            .arg(Arg::new("op").value_name("save|restore").required(true)),
         Command::new("test-clipper").hide(true),
     ]
 }
@@ -107,7 +105,13 @@ pub(super) fn run_clip_guard(
     out: impl Write + Send + 'static,
     t: ClipGuardTiming,
 ) -> anyhow::Result<()> {
-    let or = |d: Duration, def: u64| if d.is_zero() { Duration::from_secs(def) } else { d };
+    let or = |d: Duration, def: u64| {
+        if d.is_zero() {
+            Duration::from_secs(def)
+        } else {
+            d
+        }
+    };
     let (idle, every, check) = (or(t.idle, 600), or(t.every, 1200), or(t.check, 30));
 
     let out = Mutex::new(out);
@@ -253,12 +257,16 @@ fn clipboard_test_failed(r: &TestResult) -> anyhow::Error {
         "skipped" => {
             bad(&format!("No bait went out: {}.", r.reason));
             if r.reason.contains("using the PC") {
-                hint("Run it again, and keep your hands off the mouse and keyboard until it's done.");
+                hint(
+                    "Run it again, and keep your hands off the mouse and keyboard until it's done.",
+                );
             } else if ["the clipboard holds", "couldn't be read", "very large"]
                 .iter()
                 .any(|s| r.reason.contains(s))
             {
-                hint("ABA only puts a bait over text it can put back exactly. Copy a few words of text and run it again.");
+                hint(
+                    "ABA only puts a bait over text it can put back exactly. Copy a few words of text and run it again.",
+                );
             } else {
                 hint("Run it again in a moment.");
             }
@@ -302,8 +310,7 @@ pub(super) fn find_test_alert(pid: u32) -> Option<alerts::Alert> {
     alerts::list(5)
         .unwrap_or_default()
         .into_iter()
-        .filter(|a| a.test && a.process.as_ref().is_some_and(|p| p.pid == pid))
-        .last()
+        .rfind(|a| a.test && a.process.as_ref().is_some_and(|p| p.pid == pid))
 }
 
 /// Writes the test request naming pid for the service.
@@ -406,7 +413,9 @@ fn clipboard_test(clipper: &mut super::testreader_windows::TestReader) -> anyhow
     let Some(found) = found else {
         let _ = std::fs::remove_file(paths::test_file());
         bad("ABA didn't catch it within 30 seconds.");
-        hint("A bait only goes out while the clipboard holds text or nothing (copy some text and try");
+        hint(
+            "A bait only goes out while the clipboard holds text or nothing (copy some text and try",
+        );
         hint(&format!(
             "again), and stops the moment the mouse or keyboard is used. The log says what happened: {}",
             paths::log_file()
@@ -427,4 +436,42 @@ fn clipboard_test(clipper: &mut super::testreader_windows::TestReader) -> anyhow
     print_rows(&rows);
     print_caught_footer(&found);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_are_valid_and_hidden() {
+        let mut cmds = commands();
+        cmds.extend(super::super::minertest_windows::commands());
+        cmds.extend(super::super::windowcheck_windows::commands());
+        assert!(cmds.iter().all(Command::is_hide_set));
+        let root = Command::new("aba").subcommands(cmds);
+        root.clone().debug_assert();
+        let m = root
+            .clone()
+            .try_get_matches_from(["aba", "clipboard-keeper", "save"])
+            .unwrap();
+        let (_, sub) = m.subcommand().unwrap();
+        assert_eq!(sub.get_one::<String>("op").unwrap(), "save");
+        assert!(
+            root.clone()
+                .try_get_matches_from(["aba", "clipboard-keeper"])
+                .is_err()
+        );
+        assert!(
+            root.try_get_matches_from(["aba", "test-miner", "x"])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn spread_adds_up_to_half() {
+        for _ in 0..100 {
+            let d = spread(Duration::from_secs(10));
+            assert!(d >= Duration::from_secs(10) && d <= Duration::from_secs(15));
+        }
+    }
 }

@@ -23,10 +23,7 @@ pub(super) fn run(name: &str, m: &ArgMatches) -> Option<anyhow::Result<()>> {
         Err(e) => serde_json::json!({ "error": format!("{e:#}") }),
         Ok(n) => serde_json::json!({ "visible": n > 0, "windows": n }),
     };
-    Some(
-        gojson::marshal(&out)
-            .and_then(|s| Ok(writeln!(std::io::stdout(), "{s}")?)),
-    )
+    Some(gojson::marshal(&out).and_then(|s| Ok(writeln!(std::io::stdout(), "{s}")?)))
 }
 
 /// `<pid>...`: one or more (cobra's `MinimumNArgs(1)`).

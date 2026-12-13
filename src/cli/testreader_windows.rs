@@ -28,15 +28,14 @@ use windows::Win32::Security::{
     ACL, CreateRestrictedToken, CreateWellKnownSid, DuplicateTokenEx, GetLengthSid,
     GetTokenInformation, LUA_TOKEN, PSID, SID_AND_ATTRIBUTES, SecurityImpersonation,
     SetTokenInformation, TOKEN_ACCESS_MASK, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_SESSIONID,
-    TOKEN_ASSIGN_PRIMARY, TOKEN_DEFAULT_DACL, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL,
-    TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenDefaultDacl, TokenIntegrityLevel, TokenOwner,
-    TokenPrimary, TokenUser, WinLocalSystemSid,
+    TOKEN_ASSIGN_PRIMARY, TOKEN_DEFAULT_DACL, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL, TOKEN_OWNER,
+    TOKEN_QUERY, TOKEN_USER, TokenDefaultDacl, TokenIntegrityLevel, TokenOwner, TokenPrimary,
+    TokenUser, WinLocalSystemSid,
 };
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_PROCESS_LOGON_FLAGS, CreateProcessAsUserW, CreateProcessW,
-    CreateProcessWithTokenW, GetCurrentProcess, OpenProcess, OpenProcessToken,
-    PROCESS_INFORMATION, PROCESS_QUERY_INFORMATION, STARTUPINFOW, TerminateProcess,
-    WaitForSingleObject,
+    CreateProcessWithTokenW, GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_INFORMATION,
+    PROCESS_QUERY_INFORMATION, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId};
 use windows::core::{PCWSTR, PWSTR, w};
@@ -197,8 +196,7 @@ fn owned_by_user(tok: &Token) -> anyhow::Result<()> {
     // SAFETY: buf holds a TOKEN_USER whose SID points inside it.
     let user = unsafe { (*(buf.as_ptr() as *const TOKEN_USER)).User.Sid };
     let owner = TOKEN_OWNER { Owner: user };
-    set_info(tok, TokenOwner, &owner, size_of::<TOKEN_OWNER>() as u32)
-        .context("token owner")?;
+    set_info(tok, TokenOwner, &owner, size_of::<TOKEN_OWNER>() as u32).context("token owner")?;
 
     let mut system = [0u64; 9]; // SECURITY_MAX_SID_SIZE (68 bytes), 8-aligned
     let mut size = size_of_val(&system) as u32;
@@ -221,10 +219,7 @@ fn owned_by_user(tok: &Token) -> anyhow::Result<()> {
         },
         ..Default::default()
     };
-    let entries = [
-        entry(user),
-        entry(PSID(system.as_mut_ptr() as *mut c_void)),
-    ];
+    let entries = [entry(user), entry(PSID(system.as_mut_ptr() as *mut c_void))];
     let mut acl: *mut ACL = std::ptr::null_mut();
     // SAFETY: entries and the SIDs they point to live through the call.
     let r = unsafe { SetEntriesInAclW(Some(&entries), None, &mut acl) };
