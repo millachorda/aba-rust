@@ -17,8 +17,8 @@ const CHIPS: [(f32, f32); 6] = [
     (490.0, 321.0),
     (728.0, 357.0),
     (268.0, 420.0),
-    (735.0, 511.0),
-    (444.0, 552.0),
+    (770.0, 545.0),
+    (380.0, 600.0),
 ];
 
 /// bait_icon: the icon for a bait, by its kind and name.
@@ -108,12 +108,26 @@ impl App {
             pos2(g.xl(96.0), g.yt(250.0)),
             pos2(g.x(1176.0), g.area.bottom()),
         );
-        art::network(ui, clip, g.p(630.0, 470.0), g.l(560.0), tint, t, p);
+        art::network(ui, clip, g.p(640.0, 530.0), g.l(720.0), tint, t, p);
+        // Its top edge fades in rather than cutting off (from the colour the
+        // window's top wash has there, so no seam shows).
+        let wash = if p.dark {
+            Color32::from_rgb(0x0d, 0x14, 0x11)
+        } else {
+            Color32::from_rgb(0xe6, 0xee, 0xe9)
+        };
+        let k = ((clip.top() - g.area.top()) / g.l(300.0)).clamp(0.0, 1.0);
+        kit::vgrad(
+            ui,
+            Rect::from_min_max(clip.min, pos2(clip.right(), clip.top() + g.l(70.0))),
+            wash.lerp_to_gamma(p.bg, k),
+            Color32::TRANSPARENT,
+        );
         // A fade at the bottom, under the "lately" bar.
         kit::vgrad(
             ui,
             Rect::from_min_max(
-                pos2(g.xl(100.0), g.y(760.0)),
+                pos2(g.xl(100.0), g.y(880.0)),
                 pos2(g.x(1170.0), g.area.bottom()),
             ),
             Color32::TRANSPARENT,
@@ -158,14 +172,28 @@ impl App {
             .collect();
         let lh = kit::rich(ui, g.p(194.0, 208.0), &runs, g.l(900.0), 0.0).y;
         // What to do about it, when there's something.
-        let by = g.yt(208.0) + lh + g.l(18.0);
+        let mut by = g.yt(208.0) + lh + g.l(18.0);
+        let review = matches!(b, Badge::Review { .. });
+        let admin = d.limited && !matches!(b, Badge::NotInstalled | Badge::NotRunning);
+        if admin && !review {
+            // Only this window lacks the rights; the service still freezes.
+            kit::text(
+                ui,
+                pos2(g.xl(194.0), by),
+                Align2::LEFT_TOP,
+                "Restart as administrator to see details and decide on catches.",
+                kit::font(g.l(17.0)),
+                p.dim,
+            );
+            by += g.l(36.0);
+        }
         let mut bx = g.xl(194.0);
         let mut btn = |ui: &mut Ui, id: &str, ico: &str, label: &str, w: f32| {
             let r = Rect::from_min_size(pos2(bx, by), vec2(g.l(w), g.l(48.0)));
             bx += g.l(w + 12.0);
             kit::button(ui, g, r, id, ico, label, "", Kind::Plain, 16.0).clicked()
         };
-        if d.limited && matches!(b, Badge::Review { .. }) {
+        if admin {
             if btn(
                 ui,
                 "home-admin",
@@ -276,8 +304,8 @@ impl App {
             }
             None => (
                 None,
-                "Unknown".to_string(),
-                "Restart as administrator to see it".to_string(),
+                "Needs administrator".to_string(),
+                "Restart as administrator to see your level".to_string(),
             ),
         };
         art::dial(ui, g.p(1380.0, 210.0), g.l(92.0), at, p);
@@ -341,12 +369,12 @@ impl App {
         let tiles = [
             (armed.to_string(), "Baits", true),
             (
-                cfg.map_or("–", |c| onoff(c.clipboard_bait)).to_string(),
+                cfg.map_or("", |c| onoff(c.clipboard_bait)).to_string(),
                 "Clipboard",
                 false,
             ),
             (
-                cfg.map_or("–", |c| onoff(c.miner_trap)).to_string(),
+                cfg.map_or("", |c| onoff(c.miner_trap)).to_string(),
                 "Miner trap",
                 false,
             ),
@@ -377,14 +405,28 @@ impl App {
                 1 => kit::glyph(ui, ib.center(), kit::I_PASTE, g.l(30.0), ic),
                 _ => art::pick(ui, ib.center(), g.l(18.0), ic),
             }
-            kit::text(
-                ui,
-                pos2(tr.center().x, g.y(588.0)),
-                Align2::CENTER_CENTER,
-                value,
-                kit::semibold(g.l(28.0)),
-                fg,
-            );
+            if value.is_empty() {
+                // Not in the public summary: only an administrator sees it.
+                for (dy, w) in [(-9.0, "Needs"), (9.0, "administrator")] {
+                    kit::text(
+                        ui,
+                        pos2(tr.center().x, g.y(588.0 + dy)),
+                        Align2::CENTER_CENTER,
+                        w,
+                        kit::font(g.l(12.5)),
+                        p.dim,
+                    );
+                }
+            } else {
+                kit::text(
+                    ui,
+                    pos2(tr.center().x, g.y(588.0)),
+                    Align2::CENTER_CENTER,
+                    value,
+                    kit::semibold(g.l(28.0)),
+                    fg,
+                );
+            }
             kit::text(
                 ui,
                 pos2(tr.center().x, g.y(627.0)),
@@ -439,8 +481,18 @@ impl App {
         if p.dark {
             kit::glow(ui.painter(), play.center(), g.l(56.0), p.amber_fill, 0.35);
         }
+        // `aba test` needs administrator rights: say so before the click.
+        kit::glyph(ui, g.p(1226.0, 914.0), kit::I_ADMIN, g.l(16.0), p.dim);
+        kit::text(
+            ui,
+            g.p(1242.0, 914.0),
+            Align2::LEFT_CENTER,
+            "Runs as administrator",
+            kit::font(g.l(14.0)),
+            p.dim,
+        );
         let resp = kit::button(ui, g, play, "safe-test", "", "", "", Kind::Amber, 16.0)
-            .on_hover_text("Run `aba test`: a harmless fake stealer opens a bait");
+            .on_hover_text("Run `aba test` as administrator: a harmless fake stealer opens a bait");
         let (c, k) = (play.center() + vec2(g.l(3.0), 0.0), g.l(10.0));
         ui.painter().add(eframe::egui::Shape::convex_polygon(
             vec![
@@ -480,22 +532,6 @@ impl App {
                 kit::font(g.l(16.0)),
                 p.text,
             );
-            let br = Rect::from_min_size(g.p(870.0, 896.0), vec2(g.l(256.0), g.l(44.0)));
-            if kit::button(
-                ui,
-                g,
-                br,
-                "lately-admin",
-                kit::I_ADMIN,
-                "Restart as administrator",
-                "",
-                Kind::Plain,
-                15.0,
-            )
-            .clicked()
-            {
-                self.restart_admin();
-            }
             return;
         }
         if kit::link(

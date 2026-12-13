@@ -63,6 +63,8 @@ pub struct App {
     frames: u32,
     /// For which alert `trust::rule` found a safe permanent rule.
     mine: Option<(String, bool)>,
+    /// The trusted rule (index in the file) whose Remove waits for a yes.
+    untrust: Option<usize>,
     /// The app starts at sign-in (None: unknown).
     autostart: Option<bool>,
 }
@@ -79,6 +81,7 @@ impl App {
             msg: None,
             frames: 0,
             mine: None,
+            untrust: None,
             autostart,
         }
     }
@@ -201,7 +204,7 @@ impl App {
                     );
                 }
                 self.content(ui, &g, &d, b, &why, frozen);
-                self.sidebar(ui, &g, &d, b);
+                self.sidebar(ui, &g, &d, b, frozen);
                 self.top_bar(ui, &g, &d, b, frozen);
                 self.message(ui, &g);
             });
@@ -231,7 +234,7 @@ impl App {
         }
     }
 
-    fn sidebar(&mut self, ui: &mut Ui, g: &G, d: &StatusData, b: Badge) {
+    fn sidebar(&mut self, ui: &mut Ui, g: &G, d: &StatusData, b: Badge, frozen: bool) {
         let p = Pal::of(ui);
         let bar = Rect::from_min_max(
             pos2(g.xl(16.0), g.yt(63.0)),
@@ -261,6 +264,14 @@ impl App {
                 art::hook(ui, ic, g.l(11.0), c);
             } else {
                 kit::glyph(ui, ic, ico, g.l(22.0), c);
+            }
+            // Something frozen waits at Home: a pulsing blue dot says so.
+            if frozen && *screen == Screen::Home {
+                let t = ui.ctx().input(|i| i.time) as f32;
+                let at = ic + vec2(g.l(13.0), -g.l(10.0));
+                let pulse = 0.5 + 0.5 * (t * 3.0).sin();
+                kit::glow(ui.painter(), at, g.l(9.0 + 5.0 * pulse), p.ice, 0.6);
+                ui.painter().circle_filled(at, g.l(4.5), p.ice);
             }
             kit::text(
                 ui,
@@ -318,7 +329,7 @@ impl App {
         } else {
             (b.label().to_string(), badge_colour(p, b, d))
         };
-        kit::text(
+        let wr = kit::text(
             ui,
             pos2(g.xl(118.0), y),
             Align2::LEFT_CENTER,
@@ -326,6 +337,20 @@ impl App {
             kit::font(g.l(15.5)),
             c,
         );
+        // The frozen program is one click away, from any screen.
+        if frozen
+            && kit::hit(
+                ui,
+                wr.expand(g.l(6.0)),
+                egui::Id::unique("top-frozen"),
+                "Something is frozen: open it",
+                g.cr(8.0),
+            )
+            .clicked()
+        {
+            self.screen = Screen::Home;
+            self.report = None;
+        }
         if self.shared.demo {
             kit::text(
                 ui,

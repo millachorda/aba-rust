@@ -15,6 +15,23 @@ use eframe::egui::{
 use super::kit::{self, G, Kind, Pal};
 use super::{App, Screen, art, home};
 
+/// step_icon: the icon beside a step of "Do these now", from what it's about.
+fn step_icon(title: &str) -> Option<&'static str> {
+    let t = title.to_lowercase();
+    if ["chrome", "edge", "firefox", "browser", "site"]
+        .iter()
+        .any(|w| t.contains(w))
+    {
+        Some(kit::I_GLOBE)
+    } else if t.contains("password") {
+        Some(kit::I_KEY)
+    } else if t.contains("wallet") || t.contains("crypto") {
+        Some(kit::I_CARD)
+    } else {
+        None
+    }
+}
+
 /// The colour of a moment on the timeline.
 fn mark_colour(p: Pal, m: Mark) -> Color32 {
     match m {
@@ -120,15 +137,37 @@ impl App {
 
         // The headline and what happened.
         let ct = view::catch_text(a, frozen, cut);
-        let head = if frozen { p.ice } else { p.text };
-        kit::text(
-            ui,
-            g.p(148.0, 142.0),
-            Align2::LEFT_CENTER,
-            ct.headline,
-            kit::bold(g.l(118.0)),
-            head,
-        );
+        if frozen {
+            // "Frozen." in frost: white at the top, ice blue at the bottom,
+            // painted in thin slices (egui text has one colour).
+            let top = if p.dark { Color32::WHITE } else { p.text };
+            let gal =
+                ui.painter()
+                    .layout_no_wrap(ct.headline.to_string(), kit::bold(g.l(118.0)), top);
+            let r = Align2::LEFT_CENTER.anchor_size(g.p(148.0, 142.0), gal.size());
+            const N: usize = 24;
+            for i in 0..N {
+                let y0 = r.top() + r.height() * i as f32 / N as f32;
+                let y1 = r.top() + r.height() * (i + 1) as f32 / N as f32;
+                let slice = Rect::from_min_max(pos2(r.left() - 4.0, y0), pos2(r.right() + 4.0, y1));
+                let c = top.lerp_to_gamma(
+                    p.ice,
+                    (((i as f32 + 0.5) / N as f32 - 0.2) / 0.6).clamp(0.0, 1.0),
+                );
+                ui.painter()
+                    .with_clip_rect(slice.intersect(ui.clip_rect()))
+                    .galley_with_override_text_color(r.min, gal.clone(), c);
+            }
+        } else {
+            kit::text(
+                ui,
+                g.p(148.0, 142.0),
+                Align2::LEFT_CENTER,
+                ct.headline,
+                kit::bold(g.l(118.0)),
+                p.text,
+            );
+        }
         let f = kit::font(g.l(22.0));
         let fb = kit::semibold(g.l(22.0));
         let lh = g.l(32.0);
@@ -150,7 +189,7 @@ impl App {
         // The program.
         let ir = g.r(152.0, 308.0, 210.0, 366.0);
         ui.painter().rect_filled(ir, g.cr(14.0), p.raised);
-        kit::glyph(ui, ir.center(), kit::I_APP, g.l(26.0), p.red);
+        art::threat(ui, ir.center(), g.l(15.0));
         kit::text(
             ui,
             g.p(229.0, 322.0),
@@ -336,7 +375,7 @@ impl App {
                     // canvas as wide as the window and 1260 tall.
                     let top = ui.max_rect().top();
                     let (rect, _) = ui.allocate_exact_size(
-                        vec2(area.width(), g.l(1260.0)),
+                        vec2(area.width(), g.l(1204.0)),
                         egui::Sense::hover(),
                     );
                     let _ = rect;
@@ -476,7 +515,7 @@ impl App {
 
                     // The seconds that mattered.
                     let tl = view::timeline(a, true);
-                    let card = rr(152.0, 376.0, 1568.0, 693.0);
+                    let card = rr(152.0, 376.0, 1568.0, 637.0);
                     report_timeline(ui, g, card, &tl, a, cut);
 
                     // Do these now.
@@ -487,7 +526,7 @@ impl App {
                         .sum::<f32>()
                         + 12.0 * todo.len().saturating_sub(1) as f32;
                     let ch = (62.0 + rows_h + 24.0).max(300.0);
-                    let c1 = rr(152.0, 717.0, mid, 717.0 + ch);
+                    let c1 = rr(152.0, 661.0, mid, 661.0 + ch);
                     kit::card(ui, c1, g.cr(28.0), p);
                     kit::text(
                         ui,
@@ -531,7 +570,23 @@ impl App {
                             p.text,
                         );
                         let tx = row.left() + g.l(82.0);
-                        let tw = row.right() - tx - g.l(if step.kill { 140.0 } else { 20.0 });
+                        let ico = step_icon(&step.title);
+                        let tw = row.right()
+                            - tx
+                            - g.l(if step.kill {
+                                140.0
+                            } else if ico.is_some() {
+                                84.0
+                            } else {
+                                20.0
+                            });
+                        if let (Some(ico), false) = (ico, step.kill) {
+                            let ir = Rect::from_center_size(
+                                pos2(row.right() - g.l(44.0), row.center().y),
+                                vec2(g.l(48.0), g.l(48.0)),
+                            );
+                            kit::tile(ui, ir, ico, p.card, p.text);
+                        }
                         let th = kit::wrapped(
                             ui,
                             pos2(tx, row.top() + g.l(16.0)),
@@ -707,13 +762,16 @@ fn timeline_bar(ui: &Ui, g: &G, tl: &[Moment], cut: bool) {
         Stroke::new(1.0, p.border),
         StrokeKind::Inside,
     );
-    let left = Rect::from_min_max(r.min, pos2(split, r.max.y));
-    // A red glow along the free part.
+    // A red tint over the time it ran free: from the first event, fading
+    // in, up to the freeze.
     kit::hgrad(
         ui,
-        left.shrink2(vec2(g.l(20.0), g.l(1.0))),
+        Rect::from_min_max(
+            pos2(g.x(245.0) - g.l(30.0), r.top() + 1.0),
+            pos2(split, r.bottom() - 1.0),
+        ),
         Color32::TRANSPARENT,
-        p.red_fill.gamma_multiply(if p.dark { 0.10 } else { 0.06 }),
+        p.red_fill.gamma_multiply(if p.dark { 0.16 } else { 0.08 }),
     );
     if frozen_at.is_some() {
         let right = Rect::from_min_max(pos2(split, r.min.y), r.max);
@@ -868,7 +926,7 @@ fn report_timeline(ui: &Ui, g: &G, card: Rect, tl: &[Moment], a: &Alert, cut: bo
     } else {
         card.right()
     };
-    let ly = card.top() + g.l(114.0);
+    let ly = card.top() + g.l(104.0);
     if frozen.is_some() {
         let ir = Rect::from_min_max(pos2(split, card.top() + g.l(60.0)), card.max);
         ui.painter().rect_filled(
@@ -925,7 +983,7 @@ fn report_timeline(ui: &Ui, g: &G, card: Rect, tl: &[Moment], a: &Alert, cut: bo
                 ui.painter()
                     .circle_filled(tr.center(), g.l(11.0), p.red_fill);
             }
-            Mark::Start => kit::glyph(ui, tr.center(), kit::I_APP, g.l(22.0), p.red),
+            Mark::Start => art::threat(ui, tr.center(), g.l(13.0)),
         }
         let head = if m.mark == Mark::Start {
             m.at.map(|t| {

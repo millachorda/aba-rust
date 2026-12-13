@@ -137,6 +137,26 @@ pub fn network(ui: &Ui, clip: Rect, c: Pos2, radius: f32, tint: Color32, t: f32,
 }
 
 /// ice: a block of ice (a rounded cube seen from a little above) with a red
+/// threat: the caught program's mark, small: a red core with spikes, the
+/// same thing the ice block holds. `r` is the reach of the spikes.
+pub fn threat(ui: &Ui, c: Pos2, r: f32) {
+    let pt = ui.painter();
+    let red = Color32::from_rgb(0xff, 0x4d, 0x4d);
+    glow(pt, c, r * 1.4, red, 0.35);
+    for i in 0..10 {
+        let a = i as f32 / 10.0 * TAU + 0.2;
+        let q = c + vec2(a.cos(), a.sin()) * r;
+        pt.line_segment([c, q], Stroke::new((r * 0.12).max(1.0), red));
+        pt.circle_filled(q, r * 0.17, Color32::from_rgb(0xff, 0x8a, 0x7a));
+    }
+    pt.circle_filled(c, r * 0.52, Color32::from_rgb(0xe0, 0x2b, 0x2b));
+    pt.circle_filled(
+        c - vec2(r * 0.15, r * 0.15),
+        r * 0.14,
+        red.gamma_multiply(0.6),
+    );
+}
+
 /// core pulsing inside: what ABA holds frozen. `size` is the front face's
 /// width; t animates the core.
 pub fn ice(ui: &Ui, c: Pos2, size: f32, t: f32, p: Pal) {

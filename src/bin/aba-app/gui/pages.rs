@@ -9,7 +9,7 @@ use aba::app;
 use aba::config::{self, Config};
 use aba::ui::StatusData;
 use chrono::Local;
-use eframe::egui::{Align2, Id, Rect, ScrollArea, Stroke, Ui, UiBuilder, pos2, vec2};
+use eframe::egui::{Align2, Color32, Id, Rect, ScrollArea, Stroke, Ui, UiBuilder, pos2, vec2};
 
 use super::kit::{self, G, Kind, Pal};
 use super::{App, Screen, home};
@@ -35,7 +35,7 @@ impl Col {
 fn page(ui: &mut Ui, g: &G, title: &str, line: &str, body: impl FnOnce(&mut Ui, &Col, f32) -> f32) {
     let area = Rect::from_min_max(pos2(g.xl(110.0), g.area.top() + g.l(48.0)), g.area.max);
     ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-        ScrollArea::vertical()
+        let out = ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let p = Pal::of(ui);
@@ -64,6 +64,17 @@ fn page(ui: &mut Ui, g: &G, title: &str, line: &str, body: impl FnOnce(&mut Ui, 
                 let end = body(ui, &col, top + g.l(140.0) + h);
                 ui.allocate_space(vec2(area.width() - g.l(20.0), end - top + g.l(40.0)));
             });
+        // More below: the list fades out at the bottom edge.
+        let view = out.inner_rect;
+        if out.content_size.y > out.state.clamped_offset().y + view.height() + 1.0 {
+            let p = Pal::of(ui);
+            kit::vgrad(
+                ui,
+                Rect::from_min_max(pos2(view.left(), view.bottom() - g.l(90.0)), view.max),
+                Color32::TRANSPARENT,
+                p.bg,
+            );
+        }
     });
 }
 
@@ -441,10 +452,7 @@ impl App {
                     kit::semibold(c.l(17.0)),
                     p.text,
                 );
-                let mut what = aba::trust::describe(r, &names);
-                if !r.note.is_empty() {
-                    what = format!("{what}. {}", capital(&r.note));
-                }
+                let what = trusted_line(r, &names);
                 kit::text(
                     ui,
                     pos2(row.left() + c.l(68.0), row.top() + c.l(43.0)),
@@ -470,7 +478,56 @@ impl App {
                     pos2(row.right() - c.l(130.0), row.center().y - c.l(20.0)),
                     vec2(c.l(114.0), c.l(40.0)),
                 );
-                if kit::button(
+                if self.untrust == Some(i) {
+                    // Asked once more: removing it lets it set off the baits.
+                    let yes = Rect::from_min_size(
+                        pos2(row.right() - c.l(196.0), br.top()),
+                        vec2(c.l(84.0), c.l(40.0)),
+                    );
+                    let no = Rect::from_min_size(
+                        pos2(row.right() - c.l(100.0), br.top()),
+                        vec2(c.l(84.0), c.l(40.0)),
+                    );
+                    kit::text(
+                        ui,
+                        pos2(yes.left() - c.l(14.0), row.center().y),
+                        Align2::RIGHT_CENTER,
+                        "Remove?",
+                        kit::semibold(c.l(15.0)),
+                        p.text,
+                    );
+                    if kit::button(
+                        ui,
+                        &c.g,
+                        yes,
+                        &format!("untrust-yes-{i}"),
+                        "",
+                        "Yes",
+                        "",
+                        Kind::Danger,
+                        14.5,
+                    )
+                    .clicked()
+                    {
+                        remove = Some(i + 1);
+                        self.untrust = None;
+                    }
+                    if kit::button(
+                        ui,
+                        &c.g,
+                        no,
+                        &format!("untrust-no-{i}"),
+                        "",
+                        "No",
+                        "",
+                        Kind::Ghost,
+                        14.5,
+                    )
+                    .clicked()
+                    {
+                        self.untrust = None;
+                    }
+                } else if kit::button(
                     ui,
                     &c.g,
                     br,
@@ -483,7 +540,7 @@ impl App {
                 )
                 .clicked()
                 {
-                    remove = Some(i + 1);
+                    self.untrust = Some(i);
                 }
             }
             inner.bottom() + c.l(22.0)
@@ -570,7 +627,7 @@ impl App {
             let rows: [(&str, &str, Option<bool>, &str); 4] = [
                 (
                     "Instant freeze",
-                    "Freeze a program the moment it opens a bait, before it reads.",
+                    "Freeze a program the moment it opens a bait, before it can read it.",
                     cfg.as_ref().map(|c| c.instant_freeze),
                     "instant",
                 ),
@@ -806,6 +863,23 @@ impl App {
     }
 }
 
+/// trusted_line: what a trusted program's rule covers, in one line: "Any
+/// version signed by X · all baits · trusted from an alert".
+fn trusted_line(r: &aba::config::IgnoreRule, names: &HashMap<String, String>) -> String {
+    let mut what = aba::trust::describe(r, names).replace("; ", " \u{b7} ");
+    if r.sha256.is_empty()
+        && let Some(rest) = what
+            .strip_prefix("signed by ")
+            .or_else(|| what.strip_prefix("Signed by "))
+    {
+        what = format!("Any version signed by {rest}");
+    }
+    if !r.note.is_empty() {
+        what = format!("{what} \u{b7} {}", r.note);
+    }
+    capital(&what)
+}
+
 fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next()
@@ -814,6 +888,20 @@ fn capital(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn trusted_lines_read_as_one() {
+        let r = aba::config::IgnoreRule {
+            path: r"C:\Program Files\Demo Backup\backup.exe".into(),
+            signer: "Demo Backup Ltd".into(),
+            note: "trusted from an alert".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::trusted_line(&r, &Default::default()),
+            "Any version signed by Demo Backup Ltd \u{b7} all baits \u{b7} trusted from an alert"
+        );
+    }
+
     #[test]
     fn paths_start_at_home() {
         assert_eq!(
