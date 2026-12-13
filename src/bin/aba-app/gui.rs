@@ -413,7 +413,15 @@ fn card_m<R>(ui: &mut Ui, m: i8, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerR
         })
 }
 
-fn card_title(ui: &mut Ui, text: &str) {
+/// The space between a card header's icon and its title, everywhere.
+const HEAD_GAP: f32 = 10.0;
+
+/// card_head: a card's icon and title, the same in every layout.
+fn card_head(ui: &mut Ui, ico: &str, text: &str) {
+    let sp = ui.spacing().item_spacing.x;
+    ui.spacing_mut().item_spacing.x = HEAD_GAP;
+    ui.label(icon(ico, 15.0, Pal::of(ui).dim));
+    ui.spacing_mut().item_spacing.x = sp;
     ui.label(RichText::new(text).font(semibold(16.0)));
 }
 
@@ -680,8 +688,15 @@ impl App {
                     b,
                     pulse,
                 );
-                // The text gets what the buttons (as wide as last frame) leave.
-                let text_w = (ui.available_width() - self.hero_buttons_w - 24.0).max(200.0);
+                // The text gets what the buttons (as wide as last frame) leave;
+                // a short window puts the buttons under the text instead.
+                let below = small && !loading;
+                let side = if below {
+                    0.0
+                } else {
+                    self.hero_buttons_w + 24.0
+                };
+                let text_w = (ui.available_width() - side).max(200.0);
                 ui.vertical(|ui| {
                     ui.set_max_width(text_w);
                     ui.spacing_mut().item_spacing.y = 2.0;
@@ -721,9 +736,17 @@ impl App {
                         }))
                         .wrap(),
                     );
+                    if below {
+                        ui.add_space(10.0);
+                        // Left to right: the primary one first, under the text.
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            self.hero_buttons(ui, d, b);
+                        });
+                    }
                 });
                 let r = ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if loading {
+                    if loading || below {
                         return 0.0;
                     }
                     let right = ui.max_rect().right();
@@ -767,21 +790,8 @@ impl App {
                 let mut review = false;
                 match rec {
                     Some(c) if n == 1 => {
-                        // A short window puts the word under the button.
-                        let clicked = if compact() {
-                            ui.with_layout(Layout::top_down(egui::Align::Max), |ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                let r = button(ui, I_BLOCK, c.label, true, &c.hint);
-                                ui.label(
-                                    RichText::new("Recommended").small().color(Pal::of(ui).dim),
-                                );
-                                r.clicked()
-                            })
-                            .inner
-                        } else {
-                            let label = format!("{} (recommended)", c.label);
-                            button(ui, I_BLOCK, &label, true, &c.hint).clicked()
-                        };
+                        let label = format!("{} (recommended)", c.label);
+                        let clicked = button(ui, I_BLOCK, &label, true, &c.hint).clicked();
                         if clicked {
                             let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
                             let r = self.shared.run_aba(&args, true);
@@ -864,8 +874,7 @@ impl App {
         let p = Pal::of(ui);
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(icon(I_BELL, 15.0, p.dim));
-                card_title(ui, "Recent alerts");
+                card_head(ui, I_BELL, "Recent alerts");
                 let n = if d.limited {
                     d.alert_count
                 } else {
@@ -1040,21 +1049,21 @@ impl App {
                         }
                     });
                     ui.add_space(4.0);
-                    // Tight: the program's name is shortened, the decoy kept
+                    // Tight: the decoy's name is shortened, the program kept
                     // whole (the row's tooltip has it all).
                     let font = FontId::proportional(13.5);
-                    let tail = if what.is_empty() {
-                        String::new()
-                    } else {
-                        format!("  ·  {what}")
-                    };
-                    let tail_w = ui
+                    let head = format!("{}  ·  ", a.exe_name());
+                    let head_w = ui
                         .painter()
-                        .layout_no_wrap(tail.clone(), font.clone(), Color32::WHITE)
+                        .layout_no_wrap(head.clone(), font.clone(), Color32::WHITE)
                         .size()
                         .x;
-                    let room = (ui.available_size_before_wrap().x - tail_w).max(40.0);
-                    let meta = format!("{}{tail}", fit_w(ui, &a.exe_name(), &font, room));
+                    let room = (ui.available_size_before_wrap().x - head_w).max(40.0);
+                    let meta = if what.is_empty() {
+                        a.exe_name()
+                    } else {
+                        format!("{head}{}", fit_w(ui, &what, &font, room))
+                    };
                     ui.add(
                         egui::Label::new(RichText::new(meta).font(font).color(p.dim))
                             .selectable(false),
@@ -1098,7 +1107,6 @@ impl App {
         // The pill and the 32 px close button share one centre line.
         let head = vec2(ui.available_width(), 32.0);
         ui.allocate_ui_with_layout(head, Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.set_min_height(head.y);
             chip(ui, app::tier_word(&a.tier), tc);
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 let r = ui
@@ -1115,11 +1123,53 @@ impl App {
             });
         });
         ui.add_space(4.0);
-        ui.label(RichText::new(&a.title).font(semibold(20.0)));
+        // Lines of even length: no word left alone on the last one.
+        let font = semibold(20.0);
+        let max = ui.available_width();
+        let one = ui
+            .painter()
+            .layout_no_wrap(a.title.clone(), font.clone(), p.text)
+            .size()
+            .x;
+        let lines = (one / max).ceil().max(1.0);
+        let mut job = egui::text::LayoutJob::single_section(
+            a.title.clone(),
+            egui::TextFormat::simple(font, p.text),
+        );
+        job.wrap.max_width = (one / lines + 24.0).min(max);
+        ui.add(egui::Label::new(job));
         let when = a.time.map_or(String::new(), |t| {
             format!("{} ({})", t.format("%a %-d %b %Y, %H:%M"), app::ago(t, now))
         });
         ui.label(RichText::new(when).color(p.dim));
+        // Who it was: the program's file (its name kept when cut) and signer.
+        if let Some(pr) = a.process.as_ref().filter(|pr| !pr.image.is_empty()) {
+            let sig = &pr.signature;
+            let signer = if sig.valid {
+                format!("Signed by {}", sig.signer)
+            } else if sig.signed {
+                "Invalid signature".to_string()
+            } else {
+                "Not signed".to_string()
+            };
+            let font = FontId::proportional(13.0);
+            let tail = format!("  ·  {signer}");
+            let tail_w = ui
+                .painter()
+                .layout_no_wrap(tail.clone(), font.clone(), p.dim)
+                .size()
+                .x;
+            let path = fit_end(ui, &pr.image, &font, ui.available_width() - tail_w);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("{path}{tail}"))
+                        .font(font)
+                        .color(p.dim),
+                )
+                .truncate(),
+            )
+            .on_hover_text(format!("{}\n{signer}", pr.image));
+        }
         ui.add_space(8.0);
         // A bar that's always there, so "more below" never hides.
         ui.spacing_mut().scroll = egui::style::ScrollStyle {
@@ -1199,7 +1249,7 @@ impl App {
         let r = out.inner_rect;
         if out.state.clamped_offset().y + r.height() < out.content_size.y - 1.0 {
             let fade =
-                egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 48.0), r.right_bottom());
+                egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 24.0), r.right_bottom());
             let mut mesh = egui::Mesh::default();
             let clear = p.surface.gamma_multiply(0.0);
             mesh.colored_vertex(fade.left_top(), clear);
@@ -1446,6 +1496,25 @@ fn hang(ui: &mut Ui, mark: RichText, text: RichText) {
     });
 }
 
+/// fit_end: a path cut from its start ("…\\Downloads\\x.exe") to `max` wide,
+/// so the file's name always shows.
+fn fit_end(ui: &Ui, path: &str, font: &FontId, max: f32) -> String {
+    let width = |t: &str| {
+        ui.painter()
+            .layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE)
+            .size()
+            .x
+    };
+    let parts: Vec<&str> = path.split('\\').collect();
+    (0..parts.len())
+        .map(|k| match k {
+            0 => path.to_string(),
+            _ => format!("…\\{}", parts[k..].join("\\")),
+        })
+        .find(|t| width(t) <= max)
+        .unwrap_or_else(|| parts.last().copied().unwrap_or(path).to_string())
+}
+
 /// fit_w: text cut to `max` wide, with one "…" (never ".…" or "...").
 fn fit_w(ui: &Ui, text: &str, font: &FontId, max: f32) -> String {
     let width = |t: &str| {
@@ -1599,7 +1668,7 @@ fn figures(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
                 p.dim,
                 st.and_then(|s| s.heartbeat)
                     .map_or("No report yet".into(), |t| {
-                        format!("Last report: {}", app::ago(t, now).to_lowercase())
+                        format!("Checked in: {}", app::ago(t, now).to_lowercase())
                     }),
                 "When ABA's service last reported in.",
             ),
@@ -1608,11 +1677,12 @@ fn figures(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
     let opens = waiting && !d.limited;
     // One alert waiting: the hero already says it's on hold.
     let shown = app::waiting(d).0 != 1;
+    // The decoys card says they're all in place; a chip only when not.
     let mut open = false;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         for (i, (ico, c, text, tip)) in items.iter().enumerate() {
-            if i == 1 && !shown {
+            if (i == 1 && !shown) || (i == 0 && baits_ok) {
                 continue;
             }
             let r = Frame::new()
@@ -1683,8 +1753,7 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
             format!("{healthy} of {total} in place")
         };
         ui.horizontal(|ui| {
-            ui.label(icon(I_BAIT, 15.0, p.dim));
-            card_title(ui, "Decoys");
+            card_head(ui, I_BAIT, "Decoys");
             chip(ui, &total.to_string(), p.dim);
             ui.add_space(6.0);
             ui.label(RichText::new(line).color(p.dim));
@@ -1704,8 +1773,7 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
                 .on_hover_text("Shown after restarting as administrator");
         };
         ui.horizontal(|ui| {
-            ui.label(icon(I_BAIT, 15.0, p.dim));
-            card_title(ui, "Decoys");
+            card_head(ui, I_BAIT, "Decoys");
             chip(ui, &live.len().to_string(), p.dim);
         });
         ui.add(
@@ -1752,7 +1820,11 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
                 job.append(if ok { I_BAIT } else { I_WARN }, 0.0, f);
                 let mut f = egui::TextFormat::simple(FontId::proportional(DECOY_TEXT), p.text);
                 f.valign = egui::Align::Center;
-                job.append(&b.name, 6.0, f);
+                job.append(&b.name, 6.0, f.clone());
+                if let Some(c) = opened {
+                    f.color = c;
+                    job.append(" · opened", 0.0, f);
+                }
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
                 // A chip never breaks: it moves to the next line whole.
                 let left = live.len() - i - 1;
@@ -1804,8 +1876,7 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
     let p = Pal::of(ui);
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(icon(I_SHIELD, 15.0, p.dim));
-            card_title(ui, "Health");
+            card_head(ui, I_SHIELD, "Health");
         });
         ui.add_space(4.0);
         let running = d.service == svcctl::State::Running;
@@ -1998,6 +2069,9 @@ mod tests {
                 ("dim on hover", p.dim, p.hover),
                 ("text on selected row", p.text, p.selected),
                 ("primary button label", p.on_accent, p.fill),
+                // Muted body text ("Read by …", hints), on the panel and cards.
+                ("secondary body text", p.dim, p.surface),
+                ("secondary body text on a row", p.dim, p.selected),
             ] {
                 let r = ratio(fg, bg);
                 assert!(r >= 4.5, "{name}: {what} is {r:.2}:1");

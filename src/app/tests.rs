@@ -273,11 +273,13 @@ fn state_words_and_reassurance() {
     assert_eq!(state_word(crate::alerts::STATUS_NOTED), "No action needed");
     assert_eq!(state_word("resolved"), "Resolved");
     let mut x = demo(false, Local::now()).alerts[1].clone();
-    assert_eq!(outcome(&x), "You trusted it");
+    assert_eq!(outcome(&x), "You let it run once");
+    x.note = "you trusted this program".into();
+    assert_eq!(outcome(&x), "Always trusted");
     x.note = "killed".into();
     assert_eq!(outcome(&x), "You ended it");
     x.note = "let run again by you (nothing trusted)".into();
-    assert_eq!(outcome(&x), "You allowed it");
+    assert_eq!(outcome(&x), "You let it run once");
     x.note = String::new();
     assert_eq!(outcome(&x), "Resolved");
     let d = demo(false, Local::now());

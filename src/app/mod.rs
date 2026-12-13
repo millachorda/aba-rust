@@ -205,8 +205,9 @@ pub fn outcome(a: &Alert) -> &'static str {
     }
     match a.note.as_str() {
         "killed" => "You ended it",
-        n if n.contains("nothing trusted") => "You allowed it",
-        "trusted" | "you trusted this program" => "You trusted it",
+        n if n.contains("internet back") => "You gave its internet back",
+        n if n.contains("nothing trusted") => "You let it run once",
+        "trusted" | "you trusted this program" => "Always trusted",
         _ => "Resolved",
     }
 }
@@ -602,12 +603,14 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
         "d4e5f6",
         180,
         &TIER_WARN,
-        "A Windows script opened a wallet decoy",
+        "A script opened a wallet decoy",
         "wscript.exe",
         "Exodus wallet",
     );
+    b.summary = "A script (run by Windows Script Host) opened Exodus wallet, a decoy.".into();
     b.status = "resolved".into();
-    b.note = "trusted".into();
+    // A script host never gets a safe permanent rule: let run once.
+    b.note = "let run again by you (nothing trusted)".into();
     let mut c = alert(
         "0a9b8c",
         60 * 26,
@@ -617,6 +620,15 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
         "passwords.txt",
     );
     c.status = crate::alerts::STATUS_NOTED.into();
+    // Windows' own programs: where they live, and Microsoft's signature.
+    for (x, exe) in [(&mut b, "wscript.exe"), (&mut c, "SearchProtocolHost.exe")] {
+        if let Some(pr) = x.process.as_mut() {
+            pr.image = format!(r"C:\Windows\System32\{exe}");
+            pr.signature.signed = true;
+            pr.signature.valid = true;
+            pr.signature.signer = "Microsoft Windows".into();
+        }
+    }
     d.alerts = vec![a, b, c];
     if limited {
         // What a non-administrator gets: the same PC boiled down to the
