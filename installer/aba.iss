@@ -35,8 +35,15 @@
   #ifndef BinDir
     #error BinDir is not set. Build with: powershell -File installer\build.ps1
   #endif
-  #if !FileExists(AddBackslash(BinDir) + "aba-amd64.exe") || !FileExists(AddBackslash(BinDir) + "aba-arm64.exe")
-    #error BinDir must hold aba-amd64.exe and aba-arm64.exe
+  #ifdef X64Only
+    ; Port-only: one x64 aba.exe (Arm64 PCs run it under emulation).
+    #if !FileExists(AddBackslash(BinDir) + "aba-amd64.exe")
+      #error BinDir must hold aba-amd64.exe
+    #endif
+  #else
+    #if !FileExists(AddBackslash(BinDir) + "aba-amd64.exe") || !FileExists(AddBackslash(BinDir) + "aba-arm64.exe")
+      #error BinDir must hold aba-amd64.exe and aba-arm64.exe
+    #endif
   #endif
 #endif
 
@@ -127,7 +134,9 @@ ExitSetupMessage=Setup isn't finished. If you close it now, [name] won't be set 
 [Files]
 ; Byte for byte the aba_<version>_windows_<arch>.exe files of the same release.
 Source: "{#AddBackslash(BinDir)}aba-amd64.exe"; Flags: dontcopy
+#ifndef X64Only
 Source: "{#AddBackslash(BinDir)}aba-arm64.exe"; Flags: dontcopy
+#endif
 ; aba install puts it in place, from next to the aba.exe it runs.
 Source: "{#PoolsFile}"; Flags: dontcopy
 
@@ -882,10 +891,14 @@ begin
   // The copy built for this PC's processor. Setup's temporary folder can only
   // be written by administrators, so nothing running as you can swap the file
   // before it is started.
+#ifdef X64Only
+  Name := 'aba-amd64.exe';
+#else
   if IsArm64 then
     Name := 'aba-arm64.exe'
   else
     Name := 'aba-amd64.exe';
+#endif
   try
     ExtractTemporaryFile(Name);
     ExtractTemporaryFile('miner-pools.txt');

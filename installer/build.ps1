@@ -20,6 +20,8 @@ param(
     [string]$Out = (Join-Path 'dist' 'installer'),
     [string]$Script = (Join-Path 'installer' 'aba.iss'),
     [switch]$Preview,
+    # Port-only: build ABA-Setup.exe from the x64 aba.exe alone (no Arm64 toolchain needed).
+    [switch]$X64Only,
     [string]$SignScript = (Join-Path 'scripts' 'sign-windows.ps1')
 )
 $ErrorActionPreference = 'Stop'
@@ -51,7 +53,7 @@ function Find-ISCC {
     throw "the Inno Setup compiler wasn't found. Run installer/get-inno.ps1 and set ISCC to the path it prints"
 }
 
-function Invoke-Compile([string]$out, [string]$binDir, [string]$version, [bool]$preview) {
+function Invoke-Compile([string]$out, [string]$binDir, [string]$version, [bool]$preview, [bool]$x64Only = $false) {
     $iscc = Find-ISCC
     $numeric = '0.0.0'
     if ($version -match '^v(\d+)\.(\d+)\.(\d+)') { $numeric = "$($Matches[1]).$($Matches[2]).$($Matches[3])" }
@@ -59,6 +61,7 @@ function Invoke-Compile([string]$out, [string]$binDir, [string]$version, [bool]$
     $name = 'ABA-Setup.exe'
     $isccArgs = @('/Qp', "/DAppVersion=$version", "/DAppVersionNumeric=$numeric", "/DOutDir=$out")
     if ($preview) { $name = 'ABA-Setup-preview.exe'; $isccArgs += '/DPreview' } else { $isccArgs += "/DBinDir=$binDir" }
+    if ($x64Only) { $isccArgs += '/DX64Only' }
     $target = Join-Path $out $name
     Remove-Item $target -ErrorAction SilentlyContinue
     & $iscc @isccArgs $Script
@@ -92,16 +95,20 @@ try {
     $dst = Join-Path $binDir "aba-$Arch.exe"
     Copy-Item $Bin "$dst.part" -Force
     Move-Item "$dst.part" $dst -Force
+    if ($X64Only -and $Arch -ne 'amd64') { throw '-X64Only needs -Arch amd64' }
     foreach ($a in $machines.Keys) {
+        if ($X64Only -and $a -eq 'arm64') { continue }
         if (-not (Test-Path (Join-Path $binDir "aba-$a.exe"))) {
             Write-Host "installer: kept the $Arch aba.exe; waiting for $a"
             exit 0
         }
     }
-    Invoke-Compile $Out $binDir $Version $false
+    Invoke-Compile $Out $binDir $Version $false $X64Only.IsPresent
     $setup = Join-Path $Out 'ABA-Setup.exe'
     Invoke-Sign $setup
-    foreach ($f in @((Join-Path $binDir 'aba-amd64.exe'), (Join-Path $binDir 'aba-arm64.exe'), $setup)) {
+    $files = @((Join-Path $binDir 'aba-amd64.exe'), (Join-Path $binDir 'aba-arm64.exe'), $setup)
+    if ($X64Only) { $files = @($files[0], $files[2]) }
+    foreach ($f in $files) {
         Write-Host ("installer: {0}  {1}" -f (Get-FileHash -Algorithm SHA256 $f).Hash.ToLower(), (Split-Path $f -Leaf))
     }
 }
