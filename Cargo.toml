@@ -13,6 +13,11 @@ path = "src/lib.rs"
 name = "aba"
 path = "src/main.rs"
 
+# Port-only: ABA's window and tray icon (upstream ships a closed aba-app.exe; this is our own).
+[[bin]]
+name = "aba-app"
+path = "src/bin/aba-app/main.rs"
+
 [features]
 # Mirrors the Go `//go:build preview` tag (UI/engine preview helpers).
 preview = []
@@ -49,6 +54,12 @@ crc32fast = "1.5.6"
 # ui: raw keys, terminal size and alt screen for the wizard and dashboards (Go:
 # bubbletea/huh). Screens are hand-rendered ANSI strings, like lipgloss.
 crossterm = "0.29"
+# aba-app: the window (glow only: no wgpu, no Linux backends).
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
+
+[build-dependencies]
+# aba-app.exe's icon (drawn in src/app/shield.rs).
+embed-resource = "3.0"
 
 [dev-dependencies]
 # autopsy tests: t.TempDir().

@@ -172,6 +172,15 @@ pub fn steps(o: Options) -> Vec<Step> {
             Ok(paths::install_dir())
         }));
     }
+    {
+        let self_dir = gofs::dir(&self_exe);
+        steps.push(
+            Step::new("Adding the ABA window and tray icon", move || {
+                place_app(&self_dir, &paths::install_dir(), &Autostart::system())
+            })
+            .soft(),
+        );
+    }
     steps.push(Step::new("Locking down the data folder", || {
         // SYSTEM + Administrators only: it lists every bait (see config::lock_data_dir).
         detail("only admins can read or change it", config::lock_data_dir())
@@ -714,6 +723,52 @@ pub fn copy_file(src: &str, dst: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Port-only: place_app installs aba-app.exe (ABA's window and tray icon) from
+/// next to the installing aba.exe, set to start at sign-in, unless an
+/// `aba-app.off` next to it (or left in the program folder by an earlier
+/// install) says to leave it out. Upstream's install.ps1 relies on the same
+/// two names next to aba.exe.
+fn place_app(self_dir: &str, inst_dir: &str, run: &Autostart) -> anyhow::Result<String> {
+    let exists = |p: &str| fs::metadata(p).is_ok_and(|m| m.is_file());
+    let installed = gofs::j(&[inst_dir, paths::APP_EXE]);
+    let off_here = gofs::j(&[self_dir, paths::APP_OFF]);
+    let off_there = gofs::j(&[inst_dir, paths::APP_OFF]);
+    if exists(&off_here) || exists(&off_there) {
+        if !exists(&off_there) {
+            // Remembered, so the next install leaves it out too.
+            fs::write(&off_there, "leave the app out\r\n")?;
+        }
+        if exists(&installed) {
+            schedule_delete(&installed);
+        }
+        run.remove()?;
+        return Ok(format!("left out ({})", paths::APP_OFF));
+    }
+    let src = gofs::j(&[self_dir, paths::APP_EXE]);
+    if !paths::same(self_dir, inst_dir) && exists(&src) {
+        copy_file(&src, &installed).with_context(|| installed.clone())?;
+    }
+    if !exists(&installed) {
+        return Ok("not included in this copy of ABA".into());
+    }
+    run.set(&installed)?;
+    Ok("opens at sign-in, in the tray".into())
+}
+
+/// Port-only: remove_app_window takes aba-app.exe out of sign-in and closes it,
+/// so nothing holds the program folder while it's deleted.
+fn remove_app_window(app: &str, run: &Autostart) -> anyhow::Result<String> {
+    run.remove()?;
+    if let Ok(snap) = procinfo::snapshot() {
+        for &pid in snap.keys() {
+            if procinfo::image_path(pid).is_ok_and(|img| paths::same(&img, app)) {
+                let _ = procinfo::kill(pid);
+            }
+        }
+    }
+    Ok(String::new())
+}
+
 /// Go's `os.Remove`: a file, or an empty folder.
 fn go_remove(p: &str) -> io::Result<()> {
     fs::remove_file(p).or_else(|e| fs::remove_dir(p).map_err(|_| e))
@@ -786,6 +841,12 @@ pub fn uninstall_steps(purge: bool) -> Vec<Step> {
         .soft(),
     );
     steps.extend(remove_app_steps());
+    steps.push(
+        Step::new("Removing the ABA window and tray icon", || {
+            remove_app_window(&paths::installed_app(), &Autostart::system())
+        })
+        .soft(),
+    );
     steps.push(Step::new("Deleting program files", delete_program_files).soft());
     steps.push(Step::new("Cleaning up data", move || {
         if purge {
@@ -858,5 +919,88 @@ mod tests {
         assert_eq!(traps_summary(&c), " · miner trap on");
         c.clipboard_bait = true;
         assert_eq!(traps_summary(&c), " · clipper and miner traps on");
+    }
+
+    /// Port-only. The Run value goes to a throwaway `HKCU\Software\ABA-test-*`
+    /// key, deleted on drop (even when an assert fails); files in a temp folder.
+    struct TestRun(Autostart);
+    impl Drop for TestRun {
+        fn drop(&mut self) {
+            let _ = crate::regkey::delete_key(self.0.root, &self.0.key_path);
+        }
+    }
+    fn test_run(name: &str) -> TestRun {
+        TestRun(Autostart {
+            root: windows::Win32::System::Registry::HKEY_CURRENT_USER,
+            key_path: format!(r"Software\ABA-test-{}-{name}", std::process::id()),
+        })
+    }
+
+    #[test]
+    fn place_app_copies_it_and_starts_it_at_sign_in() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("download").to_string_lossy().into_owned();
+        let inst = d
+            .path()
+            .join("File Access Monitor")
+            .to_string_lossy()
+            .into_owned();
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&inst).unwrap();
+        let run = test_run("place");
+        let installed = gofs::j(&[&inst, paths::APP_EXE]);
+
+        // No app next to aba.exe: nothing to do, nothing registered.
+        assert_eq!(
+            place_app(&src, &inst, &run.0).unwrap(),
+            "not included in this copy of ABA"
+        );
+        assert_eq!(run.0.get(), None);
+
+        fs::write(gofs::j(&[&src, paths::APP_EXE]), b"app v1").unwrap();
+        assert_eq!(
+            place_app(&src, &inst, &run.0).unwrap(),
+            "opens at sign-in, in the tray"
+        );
+        assert_eq!(fs::read(&installed).unwrap(), b"app v1");
+        assert_eq!(run.0.get(), Some(format!("\"{installed}\" --tray")));
+
+        // Reinstalling from the program folder itself keeps it and its entry.
+        assert_eq!(
+            place_app(&inst, &inst, &run.0).unwrap(),
+            "opens at sign-in, in the tray"
+        );
+
+        // aba-app.off next to the installer: left out, removed, remembered.
+        fs::write(gofs::j(&[&src, paths::APP_OFF]), b"x").unwrap();
+        assert_eq!(
+            place_app(&src, &inst, &run.0).unwrap(),
+            "left out (aba-app.off)"
+        );
+        assert!(
+            fs::metadata(&installed).is_err(),
+            "the installed app is removed"
+        );
+        assert_eq!(run.0.get(), None);
+        assert!(fs::metadata(gofs::j(&[&inst, paths::APP_OFF])).is_ok());
+
+        // A later install without the marker still leaves it out.
+        fs::remove_file(gofs::j(&[&src, paths::APP_OFF])).unwrap();
+        assert_eq!(
+            place_app(&src, &inst, &run.0).unwrap(),
+            "left out (aba-app.off)"
+        );
+        assert!(fs::metadata(&installed).is_err());
+    }
+
+    #[test]
+    fn remove_app_window_clears_the_run_value() {
+        let run = test_run("remove");
+        // Nothing there yet: not an error.
+        remove_app_window(r"C:\nowhere\aba-app.exe", &run.0).unwrap();
+        run.0.set(r"C:\nowhere\aba-app.exe").unwrap();
+        assert!(run.0.get().is_some());
+        remove_app_window(r"C:\nowhere\aba-app.exe", &run.0).unwrap();
+        assert_eq!(run.0.get(), None);
     }
 }

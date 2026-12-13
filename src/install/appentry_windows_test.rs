@@ -54,6 +54,7 @@ fn test_entry(name: &str) -> TestEntry {
         key_path: format!(r"Software\ABA-test-{}-{name}", std::process::id()),
         menu_dir: gofs::j(&[&root, "Start Menu", "Programs"]),
         exe: gofs::j(&[&prog, "aba.exe"]),
+        app: gofs::j(&[&prog, "aba-app.exe"]),
         dir: prog,
     };
     TestEntry { e, _dir: dir }
@@ -158,6 +159,20 @@ fn register_app_writes_the_entry_and_the_shortcut() {
         shortcut_args(&e.shortcut()).unwrap(),
         "",
         "the main shortcut runs the dashboard"
+    );
+}
+
+// Port-only: with aba-app.exe installed, the main shortcut opens the window.
+#[test]
+fn register_app_points_the_shortcut_at_the_window_when_installed() {
+    let e = test_entry("register-app");
+    fs::write(&e.app, b"app").unwrap();
+    e.register("v1.2.3").unwrap();
+    let target = shortcut_target(&e.shortcut()).expect("the Start menu shortcut can't be read");
+    assert!(
+        paths::same(&paths::long(&target), &paths::long(&e.app)),
+        "the shortcut opens {target}, want {}",
+        e.app
     );
 }
 
