@@ -106,7 +106,7 @@ pub fn badge(d: &StatusData, now: DateTime<Local>) -> (Badge, String) {
         let why = match newest {
             Some(a) if n == 1 => a.title.clone(),
             Some(a) => format!("Newest: {}", a.title),
-            None => "For your safety, only an administrator can see which program did this.".into(),
+            None => "Only an administrator can see which program it was.".into(),
         };
         return (Badge::Review { critical }, why);
     }

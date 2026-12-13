@@ -208,6 +208,8 @@ pub struct App {
     selected: Option<String>,
     msg: Option<Msg>,
     frames: u32,
+    /// How wide the hero's buttons were last frame (the text wraps before them).
+    hero_buttons_w: f32,
 }
 
 impl App {
@@ -231,6 +233,7 @@ impl App {
             selected: None,
             msg: None,
             frames: 0,
+            hero_buttons_w: 360.0,
         }
     }
 
@@ -595,13 +598,17 @@ impl App {
                                 ui.allocate_ui_with_layout(
                                     vec2(ui.available_width(), 0.0),
                                     Layout::top_down(egui::Align::Min),
-                                    |ui| health(ui, &d, fill),
+                                    |ui| {
+                                        let h = health(ui, &d, 0.0);
+                                        decoys(ui, &d, fill - h - gap());
+                                    },
                                 );
                             });
                         } else {
                             self.alerts(ui, &d, now, 0.0);
                             ui.add_space(gap());
                             health(ui, &d, 0.0);
+                            decoys(ui, &d, 0.0);
                         }
                     });
             });
@@ -632,7 +639,10 @@ impl App {
                     b,
                     pulse,
                 );
+                // The text gets what the buttons (as wide as last frame) leave.
+                let text_w = (ui.available_width() - self.hero_buttons_w - 24.0).max(200.0);
                 ui.vertical(|ui| {
+                    ui.set_max_width(text_w);
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.label(
                         RichText::new("A BETTER ANTIVIRUS")
@@ -659,7 +669,7 @@ impl App {
                         ui.label(RichText::new("Reading ABA's status…").color(p.dim));
                         return;
                     }
-                    ui.label(RichText::new(why).size(15.0));
+                    ui.add(egui::Label::new(RichText::new(why).size(15.0)).wrap());
                     let hb = d
                         .state
                         .as_ref()
@@ -673,12 +683,15 @@ impl App {
                             .on_hover_text(tip);
                     });
                 });
-                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                let r = ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if loading {
-                        return;
+                        return 0.0;
                     }
+                    let right = ui.max_rect().right();
                     self.hero_buttons(ui, d, b);
+                    right - ui.min_rect().left()
                 });
+                self.hero_buttons_w = r.inner;
             });
         });
     }
@@ -1305,7 +1318,7 @@ fn tiles(ui: &mut Ui, d: &StatusData) {
                 if review > 0 { I_WARN } else { I_CHECK },
                 if review > 0 { p.warn } else { p.good },
                 review.to_string(),
-                "Need your decision".into(),
+                "To review".into(),
                 "Alerts waiting for your answer.",
             ),
         },
@@ -1345,7 +1358,78 @@ fn tiles(ui: &mut Ui, d: &StatusData) {
 }
 
 /// The health card: each check the service reports, and updates.
-fn health(ui: &mut Ui, d: &StatusData, min_h: f32) {
+/// The decoys card: every decoy file ABA watches, by name.
+fn decoys(ui: &mut Ui, d: &StatusData, min_h: f32) {
+    let p = Pal::of(ui);
+    let Some(st) = d.state.as_ref() else { return };
+    let mut live: Vec<_> = st
+        .baits
+        .values()
+        .filter(|b| b.status != "retired")
+        .collect();
+    if live.is_empty() {
+        return;
+    }
+    live.sort_by(|a, b| a.name.cmp(&b.name));
+    ui.add_space(gap() - 8.0);
+    card_tall(ui, min_h, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(icon(I_BAIT, 15.0, p.dim));
+            card_title(ui, "Decoys");
+            chip(ui, &live.len().to_string(), p.dim);
+        });
+        if compact() {
+            // A short window: the names on one line.
+            let names: Vec<&str> = live.iter().map(|b| b.name.as_str()).collect();
+            ui.add(
+                egui::Label::new(RichText::new(names.join("  ·  ")).small().color(p.dim))
+                    .truncate(),
+            );
+            return;
+        }
+        ui.add(
+            egui::Label::new(
+                RichText::new("Fake secrets no program of yours opens. Only a stealer would.")
+                    .small()
+                    .color(p.dim),
+            )
+            .wrap(),
+        );
+        ui.add_space(2.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for b in live {
+                let ok = b.status == "ok";
+                let mut job = egui::text::LayoutJob::default();
+                let mut f =
+                    egui::TextFormat::simple(icon_font(10.5), if ok { p.good } else { p.warn });
+                f.valign = egui::Align::Center;
+                job.append(if ok { I_CHECK } else { I_WARN }, 0.0, f);
+                let mut f = egui::TextFormat::simple(FontId::proportional(12.5), p.text);
+                f.valign = egui::Align::Center;
+                job.append(&b.name, 6.0, f);
+                let galley = ui.fonts_mut(|f| f.layout_job(job));
+                // A chip never breaks: it moves to the next line whole.
+                let w = galley.size().x + 18.0;
+                if ui.available_width() < w {
+                    ui.end_row();
+                }
+                Frame::new()
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.add(egui::Label::new(galley).selectable(false));
+                    })
+                    .response
+                    .on_hover_text(if ok { "In place" } else { "Missing or changed" });
+            }
+        });
+    });
+}
+
+/// health draws the health card and returns its height.
+fn health(ui: &mut Ui, d: &StatusData, min_h: f32) -> f32 {
     let p = Pal::of(ui);
     card_tall(ui, min_h, |ui| {
         ui.horizontal(|ui| {
@@ -1425,5 +1509,8 @@ fn health(ui: &mut Ui, d: &StatusData, min_h: f32) {
                 ui.label(RichText::new(text).color(if auto { p.good } else { p.dim }));
             });
         });
-    });
+    })
+    .response
+    .rect
+    .height()
 }

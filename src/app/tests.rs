@@ -171,7 +171,7 @@ fn demo_data_is_complete_and_made_up() {
     // One waits for an answer: it says so even without the details.
     let (b, why) = badge(&l, now);
     assert_eq!(b, Badge::Review { critical: false });
-    assert!(why.contains("only an administrator"), "{why}");
+    assert!(why.contains("Only an administrator"), "{why}");
 }
 
 #[test]
