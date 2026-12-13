@@ -66,13 +66,13 @@ fn report_cmd(m: &ArgMatches) -> anyhow::Result<()> {
             "alert {id} has no report: ABA writes one when it catches a program and looks into what it did (see `aba alerts show {id}`)"
         );
     }
-    show_page(report::page(&a), m.get_flag("no-browser"))
+    show_page(report::page(&a), super::cobra::boolean(m, "no-browser"))
 }
 
 fn reports_cmd(m: &ArgMatches) -> anyhow::Result<()> {
     require_admin_quietly(WHY_ADMIN)?;
     let list = alerts::list(0)?;
-    show_page(report::index(&list), m.get_flag("no-browser"))
+    show_page(report::index(&list), super::cobra::boolean(m, "no-browser"))
 }
 
 /// showPage hands page to the browser once and waits until it has it.

@@ -982,7 +982,10 @@ fn bait_show(id: &str) -> anyhow::Result<()> {
     require_admin()?;
     let st = config::load_state()?;
     let Some(bs) = st.baits.get(id) else {
-        return Err(exitf(format!("no bait {id:?} (see `aba bait list`)")));
+        return Err(exitf(format!(
+            "no bait {} (see `aba bait list`)",
+            cobra::go_quote(id)
+        )));
     };
     for f in &bs.files {
         println!("{}", ui::heading(&f.path));
@@ -1053,7 +1056,7 @@ fn bait_remove(id: &str) -> anyhow::Result<()> {
         // Not selected any more, but still planted: an earlier removal
         // couldn't delete it (see plantBaits). Syncing tries again.
         if !st.as_ref().is_some_and(|st| st.baits.contains_key(id)) {
-            return Err(exitf(format!("no bait {id:?}")));
+            return Err(exitf(format!("no bait {}", cobra::go_quote(id))));
         }
     }
     // the files ABA made for it, to check afterwards
