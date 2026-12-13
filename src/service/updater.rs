@@ -4,6 +4,7 @@ use crate::update;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use chrono::Local;
@@ -100,8 +101,14 @@ impl Server {
             logf!(self.log, "update check skipped: an incident is in progress");
             return;
         }
-        // shortcut: no 15 min deadline over check+download as Go's ctx; each request has httpx's 5 min timeout.
-        let rel = match update::latest(ctx.atomic()) {
+        crate::httpx::with_deadline(Some(ctx.atomic()), Duration::from_secs(15 * 60), |c| {
+            self.fetch_and_hand_over(c)
+        });
+    }
+
+    /// The rest of check_for_update, under Go's 15-minute context.
+    fn fetch_and_hand_over(&self, ctx: &AtomicBool) {
+        let rel = match update::latest(ctx) {
             Ok(r) => r,
             Err(e) => {
                 logf!(self.log, "update check: {e:#}");
@@ -119,7 +126,7 @@ impl Server {
             "update: {tag} is available (running {}); downloading",
             version()
         );
-        let exe = match update::download(ctx.atomic(), &rel, &update::dir()) {
+        let exe = match update::download(ctx, &rel, &update::dir()) {
             Ok(exe) => exe,
             Err(e) => {
                 logf!(self.log, "update: {e:#}");

@@ -64,10 +64,15 @@ fn run_update(check: bool, yes: bool) -> anyhow::Result<()> {
     if !check {
         require_admin()?;
     }
-    // shortcut: no 15-minute deadline as in Go; httpx has its own timeouts.
-    let cancel = Arc::new(AtomicBool::new(false));
+    crate::httpx::with_deadline(None, Duration::from_secs(15 * 60), |cancel| {
+        check_and_install(cancel, check, yes)
+    })
+}
+
+/// The rest of `aba update`, under Go's 15-minute context.
+fn check_and_install(cancel: &Arc<AtomicBool>, check: bool, yes: bool) -> anyhow::Result<()> {
     println!("{}", ui::DIM.render("Checking for a new version…"));
-    let rel = update::latest(&cancel)?;
+    let rel = update::latest(cancel)?;
     let cfg = config::load_config().ok();
     let v = version();
     if !update::updatable(v) {

@@ -7,7 +7,6 @@
 //! only read by the autopsy of a program ABA has already caught.
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::Duration;
@@ -250,8 +249,10 @@ impl Server {
         let msg = notify::from_autopsy(a);
         let (id, log) = (a.id.clone(), self.log.clone());
         thread::spawn(move || {
-            // (Go: a 30 s context; the sender's own timeouts bound it here.)
-            if let Err(e) = notify::new_sender(sec.phone, dial).send(&AtomicBool::new(false), msg) {
+            let snd = notify::new_sender(sec.phone, dial);
+            let sent =
+                crate::httpx::with_deadline(None, Duration::from_secs(30), |c| snd.send(c, msg));
+            if let Err(e) = sent {
                 logf!(log, "phone alert (autopsy) failed for {id}: {e:#}");
             }
         });

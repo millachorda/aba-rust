@@ -2,7 +2,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
-use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, Utc};
@@ -1115,15 +1114,17 @@ fn phone_test() -> anyhow::Result<()> {
     let cache = config::load_state()
         .map(|st| st.dial_cache)
         .unwrap_or_default();
-    // shortcut: no 30 s deadline as in Go; the sender has its own timeouts.
-    notify::new_sender(sec.phone.clone(), notify::new_dial_cache(cache)).send(
-        &AtomicBool::new(false),
-        notify::Message {
-            title: "A Better Antivirus test alert".into(),
-            body: "If you can read this, phone alerts work.".into(),
-            priority: 3,
-        },
-    )?;
+    let snd = notify::new_sender(sec.phone.clone(), notify::new_dial_cache(cache));
+    crate::httpx::with_deadline(None, Duration::from_secs(30), |c| {
+        snd.send(
+            c,
+            notify::Message {
+                title: "A Better Antivirus test alert".into(),
+                body: "If you can read this, phone alerts work.".into(),
+                priority: 3,
+            },
+        )
+    })?;
     println!(
         "{} Sent via {}",
         ui::GOOD.render(ui::ICON_OK),

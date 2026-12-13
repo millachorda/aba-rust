@@ -651,9 +651,10 @@ impl Server {
             let snd = notify::new_sender(sec.phone, dial);
             let mut err = None;
             for i in 0..3 {
-                // shortcut: Go gave each try a 30 s context; the sender's own
-                // timeouts (8 s to connect, 20 s overall) bound it here.
-                match snd.send(&AtomicBool::new(false), msg.clone()) {
+                let sent = crate::httpx::with_deadline(None, Duration::from_secs(30), |c| {
+                    snd.send(c, msg.clone())
+                });
+                match sent {
                     Ok(()) => {
                         logf!(log, "phone alert sent for {id}");
                         return;

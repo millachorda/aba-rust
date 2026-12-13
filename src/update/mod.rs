@@ -9,7 +9,8 @@
 //! Go takes a `context.Context`; here the network calls take a
 //! `cancel: &AtomicBool`, checked before each request and while reading a
 //! body. A cancelled call returns the error "context canceled" (Go's
-//! `ctx.Err()`). Each request also has Go's 5-minute client timeout.
+//! `ctx.Err()`). Each request also has Go's 5-minute client timeout, cut to
+//! what is left of a `httpx::with_deadline` flag.
 
 use std::fs;
 use std::io::Read;
@@ -387,7 +388,11 @@ fn lookup(sums: &[u8], name: &str) -> anyhow::Result<String> {
 }
 
 fn get(src: &Source, cancel: &AtomicBool, raw_url: &str, limit: u64) -> anyhow::Result<Vec<u8>> {
-    let req = src.agent.get(raw_url);
+    let mut req = src.agent.get(raw_url);
+    // A stalled request ends with the caller's deadline, not 5 min later.
+    if let Some(left) = crate::httpx::remaining(cancel) {
+        req = req.timeout(left.min(Duration::from_secs(5 * 60)));
+    }
     let trusted = req.request_url().ok().and_then(|u| {
         let u = u.as_url();
         let mut host = u.host_str()?.to_lowercase();
