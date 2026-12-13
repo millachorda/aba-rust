@@ -554,7 +554,12 @@ impl App {
         let p = Pal::of(ui);
 
         // The footer's sides line up with the page's (see `side` below).
-        let foot = ((ui.available_width() - 1200.0) / 2.0).clamp(24.0, 127.0) as i8;
+        // (With an alert's panel open the page is narrower: its least side.)
+        let foot = if self.selected.is_some() {
+            24
+        } else {
+            ((ui.available_width() - 1200.0) / 2.0).clamp(24.0, 127.0) as i8
+        };
         egui::Panel::bottom("statusbar")
             .frame(
                 Frame::new()
