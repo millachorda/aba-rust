@@ -99,8 +99,8 @@ El orden real de port sigue las dependencias del código, no las fases del plan:
 
 | Tarea | Estado | Notas |
 |---|---|---|
-| `installer/aba.iss` | pendiente | Apuntar a binarios Rust |
-| `install.ps1` | pendiente | |
+| `installer/aba.iss` | portado | Copia del Go (llama a `aba.exe install`, no instala nada propio); ruta de `miner-pools.txt` a `src\minertrap`. `build/main.go` → `installer\build.ps1` (mismo flujo: tipo de máquina PE, staging x64+Arm64, ISCC, firma, SHA-256). Sin compilar: ISCC no instalado aquí |
+| `install.ps1` | copiado | Sin cambios: descarga releases publicadas, no compila. Incoherente con `update.go` upstream (3 claves, otro host) |
 | `internal/integration` (724 líneas de tests) | pendiente | |
 | Contrato con `aba-app.exe` | en curso | Leído solo el código Go (sin tocar `aba-app.exe`): el Go de `b2bbf14` no nombra la ventana; solo `install.ps1` la descarga y `aba-app.off` la excluye. El contrato es lo que ya se porta igual: nombre de servicio `FileAccessMonitor`, controles 128 (`CheckNow`) y 129 (`Released`), rutas y JSON de `%ProgramData%\FileAccessMonitor` (`public\status.json` legible por todos, `alerts\*.json`, `state.json`, `config.json`), entrada "A Better Antivirus" en Apps instaladas y la salida de la CLI. Falta comprobarlo en la VM con la ventana real |
 
