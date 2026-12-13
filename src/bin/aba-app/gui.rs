@@ -338,6 +338,7 @@ fn chip(ui: &mut Ui, text: &str, c: Color32) -> Response {
         .show(ui, |ui| {
             ui.add(
                 egui::Label::new(RichText::new(text).font(semibold(11.5)).color(c))
+                    .wrap_mode(egui::TextWrapMode::Extend)
                     .selectable(false),
             );
         })
@@ -381,9 +382,6 @@ fn compact() -> bool {
 
 /// The decoys card's one body size: its description and its names.
 const DECOY_TEXT: f32 = 13.0;
-
-/// VGAP is the one space between the page's bands: hero, figures, cards.
-const VGAP: f32 = 32.0;
 
 /// gap is the space between cards side by side: 16, or 12 in a short window.
 fn gap() -> f32 {
@@ -605,7 +603,7 @@ impl App {
                         let t = ctx.input(|i| i.time) as f32;
                         let pulse = pulsing.then(|| (t % 1.6) / 1.6);
                         self.hero(ui, &d, b, &why, pulse);
-                        ui.add_space(VGAP - 8.0);
+                        ui.add_space(gap());
                         if d.at.is_none() {
                             return;
                         }
@@ -618,14 +616,14 @@ impl App {
                         }
                         ui.add_space(gap());
                         let w = ui.available_width();
-                        if w >= 760.0 {
+                        // With an alert's panel open the decoys are one line,
+                        // too short to stand beside anything: one column.
+                        if w >= 760.0 && self.selected.is_none() {
                             // Two columns that end level (heights are last
                             // frame's, unpadded): the shorter one's last card
                             // takes the difference. Which cards go where keeps
                             // that difference small, so no card is left empty:
-                            // alerts | health + decoys, or, with administrator
-                            // rights missing (short alerts card), alerts |
-                            // health with its parts shown, decoys below both.
+                            // alerts | health + decoys.
                             let tallest = self.col_h[0].max(self.col_h[1]);
                             let extra = [
                                 (tallest - self.col_h[0]).max(0.0),
@@ -645,13 +643,9 @@ impl App {
                                     vec2(ui.available_width(), 0.0),
                                     Layout::top_down(egui::Align::Min),
                                     |ui| {
-                                        if d.limited {
-                                            health(ui, &d, extra[1])
-                                        } else {
-                                            let _ = health(ui, &d, 0.0);
-                                            ui.add_space(gap() - 8.0);
-                                            decoys(ui, &d, extra[1], self.selected.is_some())
-                                        }
+                                        let _ = health(ui, &d, 0.0);
+                                        ui.add_space(gap() - 8.0);
+                                        decoys(ui, &d, extra[1], false)
                                     },
                                 );
                                 h[1] = r.response.rect.height() - r.inner;
@@ -660,16 +654,12 @@ impl App {
                                 self.col_h = h;
                                 ui.ctx().request_repaint();
                             }
-                            if d.limited {
-                                ui.add_space(gap() - 8.0);
-                                let _ = decoys(ui, &d, 0.0, false);
-                            }
                         } else {
                             let _ = self.alerts(ui, &d, now, 0.0);
                             ui.add_space(gap() - 8.0);
                             let _ = health(ui, &d, 0.0);
                             ui.add_space(gap() - 8.0);
-                            let _ = decoys(ui, &d, 0.0, false);
+                            let _ = decoys(ui, &d, 0.0, self.selected.is_some());
                         }
                     });
                 let h = [out.content_size.y - lead, out.inner_rect.height()];
@@ -786,14 +776,12 @@ impl App {
                     Some(c) if n == 1 => {
                         // A short window puts the word under the button.
                         let clicked = if compact() {
-                            ui.vertical(|ui| {
+                            ui.with_layout(Layout::top_down(egui::Align::Max), |ui| {
                                 ui.spacing_mut().item_spacing.y = 2.0;
                                 let r = button(ui, I_BLOCK, c.label, true, &c.hint);
-                                ui.vertical_centered(|ui| {
-                                    ui.label(
-                                        RichText::new("Recommended").small().color(Pal::of(ui).dim),
-                                    );
-                                });
+                                ui.label(
+                                    RichText::new("Recommended").small().color(Pal::of(ui).dim),
+                                );
                                 r.clicked()
                             })
                             .inner
@@ -895,6 +883,13 @@ impl App {
                 }
             });
             ui.add_space(4.0);
+            // An empty state sits in the middle of any room it's given.
+            let lead = if d.limited || d.alerts.is_empty() {
+                extra / 2.0
+            } else {
+                0.0
+            };
+            ui.add_space(lead);
             if d.limited {
                 self.limited_alerts(ui, d);
             } else if d.alerts.is_empty() {
@@ -921,7 +916,7 @@ impl App {
                     );
                 }
             }
-            pad_to(ui, extra)
+            lead + pad_to(ui, extra - lead)
         })
         .inner
     }
@@ -1635,10 +1630,20 @@ fn figures(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
 /// the card beside it).
 /// `short`: one line, the count only (while an alert's panel is open).
 fn decoys(ui: &mut Ui, d: &StatusData, extra: f32, short: bool) -> f32 {
-    card(ui, |ui| {
-        decoys_body(ui, d, short);
-        pad_to(ui, extra)
-    })
+    card_m(
+        ui,
+        if short {
+            12
+        } else if compact() {
+            14
+        } else {
+            20
+        },
+        |ui| {
+            decoys_body(ui, d, short);
+            pad_to(ui, extra)
+        },
+    )
     .inner
 }
 
@@ -1678,15 +1683,22 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
         .flat_map(|a| a.baits.iter().map(|h| h.name.as_str()))
         .collect();
     {
+        let hidden = |ui: &mut Ui| {
+            chip(ui, "Names hidden (needs administrator)", p.dim)
+                .on_hover_text("Shown after restarting as administrator");
+        };
         ui.horizontal(|ui| {
             ui.label(icon(I_BAIT, 15.0, p.dim));
             card_title(ui, "Decoys");
             chip(ui, &live.len().to_string(), p.dim);
-            if !named {
-                chip(ui, "Names hidden (needs administrator)", p.dim)
-                    .on_hover_text("Shown after restarting as administrator");
+            if !named && !compact() {
+                hidden(ui);
             }
         });
+        // A narrow card: the chip gets its own line rather than break.
+        if !named && compact() {
+            ui.horizontal(hidden);
+        }
         ui.add(
             egui::Label::new(
                 RichText::new(
