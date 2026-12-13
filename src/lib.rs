@@ -40,5 +40,6 @@ pub mod service;
 pub mod session;
 pub mod svcctl;
 pub mod trust;
+pub mod ui;
 pub mod update;
 pub mod winsec;
