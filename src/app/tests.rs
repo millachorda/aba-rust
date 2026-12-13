@@ -172,7 +172,10 @@ fn demo_data_is_complete_and_made_up() {
     let (b, why) = badge(&l, now);
     // A program is held: the summary has no tiers, but that's a serious one.
     assert_eq!(b, Badge::Review { critical: true });
-    assert!(why.contains("Only an administrator"), "{why}");
+    assert_eq!(
+        why,
+        "It's frozen and offline. Windows only lets administrators see which program it was."
+    );
 }
 
 #[test]
@@ -220,8 +223,9 @@ fn a_waiting_alert_outranks_everything_it_caused() {
             "A program tried to steal your saved passwords".to_string()
         )
     );
-    assert_eq!(review_title(1), "1 alert needs your decision");
-    assert_eq!(review_title(2), "2 alerts need your decision");
+    assert_eq!(review_title(1, false), "1 alert needs your decision");
+    assert_eq!(review_title(2, false), "2 alerts need your decision");
+    assert_eq!(review_title(1, true), "1 alert needs an administrator");
     let mut d = d;
     d.alerts[0].tier = TIER_WARN;
     assert_eq!(badge(&d, now).0, Badge::Review { critical: false });
@@ -263,14 +267,29 @@ fn choices_are_the_popups_answers() {
 
 #[test]
 fn state_words_and_reassurance() {
-    assert_eq!(state_word("open"), "Needs review");
+    assert_eq!(state_word("open"), "Needs your decision");
     assert_eq!(state_word(crate::alerts::STATUS_NOTED), "No action needed");
     assert_eq!(state_word("resolved"), "Resolved");
     let d = demo(false, Local::now());
     let r = reassurance(&d.alerts[0]);
-    assert_eq!(r[0], "It opened a decoy, not your real passwords.");
-    assert!(r[1].contains("No sign"));
+    assert!(r[0].0 && r[0].1.contains("decoy, not your real passwords"));
+    assert!(r[1].0 && r[1].1.contains("No sign"));
     let mut a = d.alerts[0].clone();
     a.autopsy.as_mut().unwrap().answer = crate::alerts::ANSWER_READ.into();
-    assert!(reassurance(&a)[1].contains("change the passwords"));
+    let r = reassurance(&a);
+    assert!(!r[1].0 && r[1].1.contains("change the passwords"));
+    // No autopsy answer: ABA doesn't claim to know.
+    a.autopsy.as_mut().unwrap().answer = crate::alerts::ANSWER_UNKNOWN.into();
+    assert!(reassurance(&a)[1].1.contains("can't tell"));
+    a.autopsy = None;
+    assert!(!reassurance(&a)[1].0);
+    // The hero names the program and only the holds still in place.
+    assert_eq!(
+        hero_line(&d.alerts[0], d.state.as_ref()),
+        "free-game-setup.exe tried to read Chrome Login Data. It's frozen and offline."
+    );
+    assert_eq!(
+        hero_line(&d.alerts[0], None),
+        "free-game-setup.exe tried to read Chrome Login Data."
+    );
 }

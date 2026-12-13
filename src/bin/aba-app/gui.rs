@@ -113,6 +113,7 @@ const I_UPDATE: &str = "\u{E895}";
 const I_BELL: &str = "\u{EA8F}";
 const I_CHEVRON_DOWN: &str = "\u{E70D}";
 const I_CHEVRON_UP: &str = "\u{E70E}";
+const I_CHEVRON_RIGHT: &str = "\u{E76C}";
 const I_MORE: &str = "\u{E712}";
 const I_GEAR: &str = "\u{E713}";
 
@@ -212,6 +213,8 @@ pub struct App {
     frames: u32,
     /// How wide the hero's buttons were last frame (the text wraps before them).
     hero_buttons_w: f32,
+    /// Last frame's content heights of two cards side by side, to even them.
+    pair_h: [f32; 2],
 }
 
 impl App {
@@ -236,6 +239,7 @@ impl App {
             msg: None,
             frames: 0,
             hero_buttons_w: 360.0,
+            pair_h: [0.0; 2],
         }
     }
 
@@ -272,6 +276,10 @@ fn focus_ring(ui: &Ui, r: &Response, radius: u8) {
 
 /// button with an icon; primary is filled with the accent colour.
 fn button(ui: &mut Ui, ico: &str, text: &str, primary: bool, tip: &str) -> Response {
+    button_w(ui, ico, text, primary, tip, 0.0)
+}
+
+fn button_w(ui: &mut Ui, ico: &str, text: &str, primary: bool, tip: &str, w: f32) -> Response {
     let p = Pal::of(ui);
     let (fg, fill) = if primary {
         (p.on_accent, p.accent)
@@ -295,7 +303,7 @@ fn button(ui: &mut Ui, ico: &str, text: &str, primary: bool, tip: &str) -> Respo
                     Stroke::new(1.0, p.border)
                 })
                 .corner_radius(CornerRadius::same(6))
-                .min_size(vec2(0.0, 34.0)),
+                .min_size(vec2(w, 34.0)),
         )
         .on_hover_text(tip);
     focus_ring(ui, &r, 6);
@@ -354,6 +362,9 @@ thread_local! {
 fn compact() -> bool {
     COMPACT.with(|c| c.get())
 }
+
+/// The decoys card's one body size: its description and its names.
+const DECOY_TEXT: f32 = 13.0;
 
 /// VGAP is the one space between the page's bands: hero, figures, cards.
 const VGAP: f32 = 32.0;
@@ -589,25 +600,46 @@ impl App {
                             let left = (w - gap()) * 0.62;
                             ui.horizontal_top(|ui| {
                                 ui.spacing_mut().item_spacing.x = gap();
+                                // Without administrator rights the cards are
+                                // short: alerts and health end level, decoys
+                                // go below, full width.
+                                let want = if d.limited {
+                                    self.pair_h[0].max(self.pair_h[1])
+                                } else {
+                                    0.0
+                                };
+                                let mut h = [0.0; 2];
                                 ui.allocate_ui_with_layout(
                                     vec2(left, 0.0),
                                     Layout::top_down(egui::Align::Min),
-                                    |ui| self.alerts(ui, &d, now),
+                                    |ui| h[0] = self.alerts(ui, &d, now, want),
                                 );
                                 ui.allocate_ui_with_layout(
                                     vec2(ui.available_width(), 0.0),
                                     Layout::top_down(egui::Align::Min),
                                     |ui| {
-                                        health(ui, &d);
-                                        ui.add_space(gap() - 8.0);
-                                        decoys(ui, &d);
+                                        h[1] = health(ui, &d, want);
+                                        if !d.limited {
+                                            ui.add_space(gap() - 8.0);
+                                            decoys(ui, &d);
+                                        }
                                     },
                                 );
+                                if (h[0] - self.pair_h[0]).abs() + (h[1] - self.pair_h[1]).abs()
+                                    > 0.5
+                                {
+                                    self.pair_h = h;
+                                    ui.ctx().request_repaint();
+                                }
                             });
+                            if d.limited {
+                                ui.add_space(gap() - 8.0);
+                                decoys(ui, &d);
+                            }
                         } else {
-                            self.alerts(ui, &d, now);
+                            self.alerts(ui, &d, now, 0.0);
                             ui.add_space(gap() - 8.0);
-                            health(ui, &d);
+                            health(ui, &d, 0.0);
                             ui.add_space(gap() - 8.0);
                             decoys(ui, &d);
                         }
@@ -648,7 +680,7 @@ impl App {
                     } else if b == Badge::Protected {
                         "You're protected".to_string()
                     } else if let Badge::Review { .. } = b {
-                        app::review_title(app::waiting(d).0)
+                        app::review_title(app::waiting(d).0, d.limited)
                     } else {
                         b.label().to_string()
                     };
@@ -678,6 +710,7 @@ impl App {
     }
 
     fn hero_buttons(&mut self, ui: &mut Ui, d: &StatusData, b: Badge) {
+        let p = Pal::of(ui);
         match b {
             Badge::Review { .. } => {
                 // Right to left: the primary one first is the rightmost.
@@ -685,19 +718,25 @@ impl App {
                     if button(
                         ui,
                         I_ADMIN,
-                        "See details (administrator)",
+                        "Restart as administrator to decide",
                         true,
-                        "Opens `aba alerts` in an administrator window",
+                        "Opens this window again with administrator rights (Windows asks first)",
                     )
                     .clicked()
                     {
-                        let r = self.shared.run_aba(&["alerts"], true);
+                        let r = crate::restart_elevated(&self.shared);
                         self.act(r, None);
                     }
                     return;
                 }
                 let (n, newest) = app::waiting(d);
                 let Some(a) = newest else { return };
+                // Its panel is open: the answers are there, not twice on screen.
+                if self.selected.as_deref() == Some(a.id.as_str()) {
+                    ui.label(RichText::new("Details open on the right").color(p.dim));
+                    ui.label(icon(I_INFO, 13.0, p.dim));
+                    return;
+                }
                 // One alert with a recommended answer: offer it right here.
                 // Trusting a program is never one click away: that's only in
                 // the alert's own panel.
@@ -714,7 +753,7 @@ impl App {
                         review |= button(
                             ui,
                             I_DOC,
-                            "Review",
+                            "See details",
                             false,
                             "What happened, and every answer you can give",
                         )
@@ -783,9 +822,12 @@ impl App {
         }
     }
 
-    fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
+    /// alerts draws the alerts card at least `want` tall inside; returns how
+    /// tall its content is.
+    fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>, want: f32) -> f32 {
         let p = Pal::of(ui);
         card(ui, |ui| {
+            let top = ui.min_rect().top();
             ui.horizontal(|ui| {
                 ui.label(icon(I_BELL, 15.0, p.dim));
                 card_title(ui, "Recent alerts");
@@ -813,15 +855,17 @@ impl App {
                 for a in &d.alerts {
                     self.alert_row(ui, a, now);
                 }
-                if !compact() {
-                    ui.label(
-                        RichText::new("Select an alert to see what happened and what ABA did.")
-                            .small()
-                            .color(p.dim),
-                    );
-                }
+                ui.label(
+                    RichText::new(
+                        "Select an alert to see what happened and what A Better Antivirus did.",
+                    )
+                    .small()
+                    .color(p.dim),
+                );
             }
-        });
+            pad_to(ui, top, want)
+        })
+        .inner
     }
 
     fn limited_alerts(&mut self, ui: &mut Ui, d: &StatusData) {
@@ -836,12 +880,7 @@ impl App {
             );
         } else {
             ui.horizontal(|ui| {
-                let c = match d.open_count {
-                    0 => p.dim,
-                    _ if app::incident(d.state.as_ref()) => p.bad,
-                    _ => p.warn,
-                };
-                round_icon(ui, I_LOCK, c, 44.0);
+                round_icon(ui, I_LOCK, p.dim, 44.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.label(
@@ -850,8 +889,8 @@ impl App {
                     );
                     if d.open_count > 0 {
                         ui.label(
-                            RichText::new(format!("{} waiting for your answer", d.open_count))
-                                .color(c),
+                            RichText::new(format!("{} needs your decision", d.open_count))
+                                .color(p.text),
                         );
                     } else {
                         ui.label(RichText::new("all answered").color(p.dim));
@@ -859,14 +898,7 @@ impl App {
                 });
             });
         }
-        ui.add_space(4.0);
-        hang(
-            ui,
-            icon(I_INFO, 13.0, p.dim),
-            RichText::new("For your safety, only an administrator can see which program did this.")
-                .color(p.dim),
-        );
-        // While one waits, the hero has this button already.
+        // While one waits, the hero has the button (and says why) already.
         if d.open_count == 0
             && button(
                 ui,
@@ -902,7 +934,7 @@ impl App {
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin {
                 left: 18,
-                right: 14,
+                right: 34,
                 top: if compact() { 6 } else { 9 },
                 bottom: if compact() { 6 } else { 9 },
             })
@@ -920,9 +952,9 @@ impl App {
                         vec2(title_w, 22.0),
                         Layout::left_to_right(egui::Align::Center),
                         |ui| {
+                            let t = fit(ui, &a.title, &semibold(15.0));
                             ui.add(
-                                egui::Label::new(RichText::new(&a.title).font(semibold(15.0)))
-                                    .truncate()
+                                egui::Label::new(RichText::new(t).font(semibold(15.0)))
                                     .selectable(false),
                             );
                         },
@@ -945,18 +977,22 @@ impl App {
                         }
                     });
                     ui.add_space(4.0);
+                    let meta = format!("{}  ·  {what}", a.exe_name());
+                    let meta = fit(ui, &meta, &FontId::proportional(13.5));
                     ui.add(
-                        egui::Label::new(
-                            RichText::new(format!("{}  ·  {what}", a.exe_name()))
-                                .size(13.5)
-                                .color(p.dim),
-                        )
-                        .truncate()
-                        .selectable(false),
+                        egui::Label::new(RichText::new(meta).size(13.5).color(p.dim))
+                            .selectable(false),
                     );
                 });
             });
         let rect = inner.response.rect;
+        ui.painter().text(
+            egui::pos2(rect.right() - 18.0, rect.center().y),
+            egui::Align2::CENTER_CENTER,
+            I_CHEVRON_RIGHT,
+            icon_font(12.0),
+            p.dim,
+        );
         // The tier's colour along the left edge.
         ui.painter().rect_filled(
             Rect::from_min_size(rect.min + vec2(6.0, 10.0), vec2(3.0, rect.height() - 20.0)),
@@ -1009,15 +1045,32 @@ impl App {
             .auto_shrink([false, false])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .show(ui, |ui| {
-                for line in app::reassurance(a) {
-                    hang(ui, icon(I_CHECK, 13.0, p.good), RichText::new(line));
+                // What happened, in one sentence, then what it means.
+                if !a.summary.is_empty() {
+                    ui.label(&a.summary);
+                    ui.add_space(4.0);
+                }
+                for (ok, line) in app::reassurance(a) {
+                    let (ico, c) = if ok {
+                        (I_CHECK, p.good)
+                    } else {
+                        (I_WARN, p.warn)
+                    };
+                    let text = RichText::new(line);
+                    hang(
+                        ui,
+                        icon(ico, 13.0, c),
+                        if ok { text } else { text.color(c) },
+                    );
                 }
                 let choices = app::choices(a);
+                // Every answer as wide as the panel: none looks lesser by size.
+                let w = ui.available_width();
                 if !choices.is_empty() {
                     section(ui, "What to do");
                     for c in &choices {
                         let ico = if c.primary { I_BLOCK } else { I_CHECK };
-                        if button(ui, ico, c.label, c.primary, &c.hint).clicked() {
+                        if button_w(ui, ico, c.label, c.primary, &c.hint, w).clicked() {
                             let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
                             let r = self.shared.run_aba(&args, true);
                             self.act(r, None);
@@ -1027,12 +1080,13 @@ impl App {
                     }
                 }
                 ui.add_space(4.0);
-                if button(
+                if button_w(
                     ui,
                     I_DOC,
                     "Open the full report",
                     choices.is_empty(),
                     "What it took, where it sent it and what to do, in your browser",
+                    w,
                 )
                 .clicked()
                 {
@@ -1042,7 +1096,8 @@ impl App {
                     self.act(r, None);
                 }
                 detail_body(ui, a, p, tc);
-                ui.add_space(8.0);
+                // Room past the end, so the last line clears the fade.
+                ui.add_space(32.0);
             });
         // More below: the last lines fade out instead of being cut.
         let r = out.inner_rect;
@@ -1064,7 +1119,10 @@ impl App {
     fn status_bar(&mut self, ui: &mut Ui, d: &StatusData, b: Badge) {
         let p = Pal::of(ui);
         let mut retry = None;
-        ui.horizontal(|ui| {
+        // One line, everything on its centre: text, version and the ⋯ button.
+        let line = vec2(ui.available_width(), 30.0);
+        ui.allocate_ui_with_layout(line, Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_height(line.y);
             match &self.msg {
                 Some(m) => {
                     let (ico, c) = if m.ok {
@@ -1136,9 +1194,6 @@ impl App {
 }
 
 fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
-    if !a.summary.is_empty() {
-        ui.label(&a.summary);
-    }
     if a.test {
         note(ui, I_INFO, p.info, "This was a test run by `aba test`.");
     }
@@ -1165,7 +1220,7 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
         }
     }
     if !a.actions.is_empty() {
-        section(ui, "What ABA did");
+        section(ui, "What A Better Antivirus did");
         // Done on one line ("Froze it  Killed it"); failures each on their own.
         ui.horizontal_wrapped(|ui| {
             for r in a.actions.iter().filter(|r| r.ok) {
@@ -1254,9 +1309,36 @@ fn path_label(ui: &mut Ui, path: &str, small: bool) {
 /// hang: a mark and text that wraps beside it, not under it.
 fn hang(ui: &mut Ui, mark: RichText, text: RichText) {
     ui.horizontal_top(|ui| {
-        ui.label(mark);
+        // The mark sits centred on the first line, however small it is.
+        let h = ui.text_style_height(&egui::TextStyle::Body);
+        ui.add_sized([16.0, h], egui::Label::new(mark));
         ui.add(egui::Label::new(text).wrap());
     });
+}
+
+/// fit: text cut to the width left, with one "…" (never ".…" or "...").
+fn fit(ui: &Ui, text: &str, font: &FontId) -> String {
+    let max = ui.available_size_before_wrap().x;
+    let width = |t: &str| {
+        ui.painter()
+            .layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE)
+            .size()
+            .x
+    };
+    if width(text) <= max {
+        return text.to_string();
+    }
+    let mut cut: Vec<char> = text.chars().collect();
+    while !cut.is_empty() {
+        cut.pop();
+        let head: String = cut.iter().collect();
+        let head = head.trim_end_matches(['.', ' ', '·', ',']);
+        let t = format!("{head}…");
+        if width(&t) <= max {
+            return t;
+        }
+    }
+    "…".into()
 }
 
 fn section(ui: &mut Ui, title: &str) {
@@ -1377,7 +1459,7 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
                 p.dim,
                 st.and_then(|s| s.heartbeat)
                     .map_or("Never".into(), |t| app::ago(t, now)),
-                "Last check-in".into(),
+                "Last checked".into(),
                 "When ABA's service last reported in.",
             ),
         },
@@ -1435,23 +1517,21 @@ fn decoys(ui: &mut Ui, d: &StatusData) {
             ui.label(icon(I_BAIT, 15.0, p.dim));
             card_title(ui, "Decoys");
             chip(ui, &live.len().to_string(), p.dim);
+            if !named {
+                chip(ui, "Names hidden", p.dim);
+            }
         });
         ui.add(
             egui::Label::new(
                 RichText::new(
                     "Fake secrets placed where stealers look. Only a stealer would read them.",
                 )
-                .small()
+                .font(FontId::proportional(DECOY_TEXT))
                 .color(p.dim),
             )
             .wrap(),
         );
         if !named {
-            hang(
-                ui,
-                icon(I_LOCK, 12.0, p.dim),
-                RichText::new("Their names need administrator rights.").color(p.dim),
-            );
             return;
         }
         ui.add_space(2.0);
@@ -1460,9 +1540,12 @@ fn decoys(ui: &mut Ui, d: &StatusData) {
         let all = !compact() || ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(false);
         if !all && live.len() > 2 {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("{}, {}", live[0].name, live[1].name)).small());
+                let font = FontId::proportional(DECOY_TEXT);
+                ui.label(
+                    RichText::new(format!("{}, {}", live[0].name, live[1].name)).font(font.clone()),
+                );
                 let r = ui
-                    .link(RichText::new(format!("+{} more", live.len() - 2)).small())
+                    .link(RichText::new(format!("+{} more", live.len() - 2)).font(font))
                     .on_hover_text("Show every decoy");
                 focus_ring(ui, &r, 4);
                 if r.clicked() {
@@ -1480,7 +1563,7 @@ fn decoys(ui: &mut Ui, d: &StatusData) {
                     egui::TextFormat::simple(icon_font(10.5), if ok { p.good } else { p.warn });
                 f.valign = egui::Align::Center;
                 job.append(if ok { I_CHECK } else { I_WARN }, 0.0, f);
-                let mut f = egui::TextFormat::simple(FontId::proportional(12.5), p.text);
+                let mut f = egui::TextFormat::simple(FontId::proportional(DECOY_TEXT), p.text);
                 f.valign = egui::Align::Center;
                 job.append(&b.name, 6.0, f);
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
@@ -1503,9 +1586,11 @@ fn decoys(ui: &mut Ui, d: &StatusData) {
 }
 
 /// The health card: each check the service reports, and updates.
-fn health(ui: &mut Ui, d: &StatusData) {
+/// health: like alerts, at least `want` tall inside; returns its content height.
+fn health(ui: &mut Ui, d: &StatusData, want: f32) -> f32 {
     let p = Pal::of(ui);
     card(ui, |ui| {
+        let top = ui.min_rect().top();
         ui.horizontal(|ui| {
             ui.label(icon(I_GEAR, 15.0, p.dim));
             card_title(ui, "Health");
@@ -1615,7 +1700,20 @@ fn health(ui: &mut Ui, d: &StatusData) {
                 ui.label(RichText::new(text).color(if auto { p.good } else { p.dim }));
             });
         });
-    });
+        pad_to(ui, top, want)
+    })
+    .inner
+}
+
+/// pad_to: space at the end of a card so its content is `want` tall; returns
+/// the height it had without it.
+fn pad_to(ui: &mut Ui, top: f32, want: f32) -> f32 {
+    let h = ui.min_rect().bottom() - top;
+    let extra = want - h - ui.spacing().item_spacing.y;
+    if extra > 0.0 {
+        ui.add_space(extra);
+    }
+    h
 }
 
 #[cfg(test)]
@@ -1679,6 +1777,18 @@ mod tests {
                 }
                 let r = ratio(c, p.surface);
                 assert!(r >= 4.5, "{name}: {what} text is {r:.2}:1");
+            }
+        }
+    }
+
+    #[test]
+    fn dark_tier_chips_read() {
+        // The alert rows' "Critical" and "Info" chips, as drawn in dark mode.
+        for t in [aba::config::TIER_CRITICAL, aba::config::TIER_INFO] {
+            let c = DARK.tier(&t);
+            for under in [DARK.surface, DARK.selected, DARK.hover] {
+                let r = ratio(c, over(under, c, TINT[1]));
+                assert!(r >= 4.5, "dark {} chip is {r:.2}:1", t.as_str());
             }
         }
     }

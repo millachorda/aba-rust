@@ -143,9 +143,15 @@ fn main() {
         std::process::exit(code);
     }
     let demo = limited_demo || has("--demo");
-    if !demo && !single_instance() {
-        tray::wake_other();
-        return;
+    // `--replace`: the copy that started this one is on its way out.
+    let mut tries = if has("--replace") { 50 } else { 1 };
+    while !demo && !single_instance() {
+        tries -= 1;
+        if tries == 0 {
+            tray::wake_other();
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
     }
     let load: Loader = if demo {
         Box::new(move || app::demo(limited_demo, chrono::Local::now()))
@@ -204,7 +210,28 @@ fn single_instance() -> bool {
     use windows::Win32::System::Threading::CreateMutexW;
     // SAFETY: plain Win32 call; the handle is deliberately never closed.
     unsafe {
-        let h = CreateMutexW(None, false, windows::core::w!("Local\\ABA-rust-app"));
-        h.is_ok() && GetLastError() != ERROR_ALREADY_EXISTS
+        let Ok(h) = CreateMutexW(None, false, windows::core::w!("Local\\ABA-rust-app")) else {
+            return false;
+        };
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            // Let go, or this handle alone would keep it "already running".
+            let _ = windows::Win32::Foundation::CloseHandle(h);
+            return false;
+        }
+        true
     }
+}
+
+/// restart_elevated: start this app again as administrator; this copy then
+/// quits, and the new one (`--replace`) waits for it to go.
+pub fn restart_elevated(shared: &Shared) -> Result<String, String> {
+    if shared.demo {
+        return Ok("Demo: this would restart A Better Antivirus as administrator.".into());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Returns once the Windows prompt is answered; an error if it was declined.
+    notify::run_elevated(&exe.to_string_lossy(), &["--replace"])
+        .map_err(|e| format!("Couldn't restart as administrator: {e:#}"))?;
+    // shortcut: the tray icon can linger until hovered; remove it first if that bothers.
+    std::process::exit(0);
 }

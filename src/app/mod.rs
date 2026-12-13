@@ -108,10 +108,21 @@ pub fn badge(d: &StatusData, now: DateTime<Local>) -> (Badge, String) {
                 .iter()
                 .any(|a| is_waiting(a) && a.tier == TIER_CRITICAL)
         };
+        let st = d.state.as_ref();
         let why = match newest {
-            Some(a) if n == 1 => a.title.clone(),
-            Some(a) => format!("Newest: {}", a.title),
-            None => "Only an administrator can see which program it was.".into(),
+            Some(a) if n == 1 => hero_line(a, st),
+            Some(a) => format!("Newest: {}", hero_line(a, st)),
+            None => {
+                let held = held(
+                    st.is_some_and(|s| !s.frozen.is_empty()),
+                    st.is_some_and(|s| !s.blocked.is_empty()),
+                );
+                let mut why = held.trim_start().to_string();
+                if !why.is_empty() {
+                    why.push(' ');
+                }
+                why + "Windows only lets administrators see which program it was."
+            }
         };
         return (Badge::Review { critical }, why);
     }
@@ -172,18 +183,23 @@ pub fn waiting(d: &StatusData) -> (usize, Option<&Alert>) {
 }
 
 /// review_title: the hero's headline while alerts wait.
-pub fn review_title(n: usize) -> String {
-    if n == 1 {
-        "1 alert needs your decision".into()
+pub fn review_title(n: usize, limited: bool) -> String {
+    let who = if limited {
+        "an administrator"
     } else {
-        format!("{n} alerts need your decision")
+        "your decision"
+    };
+    if n == 1 {
+        format!("1 alert needs {who}")
+    } else {
+        format!("{n} alerts need {who}")
     }
 }
 
 /// state_word: an alert's status as the window says it.
 pub fn state_word(status: &str) -> &'static str {
     match status {
-        "open" => "Needs review",
+        "open" => "Needs your decision",
         crate::alerts::STATUS_NOTED => "No action needed",
         _ => "Resolved",
     }
@@ -295,30 +311,66 @@ pub fn choices(a: &Alert) -> Vec<Choice> {
     vec![c("I trust this program", &hint, "trust", false)]
 }
 
-/// reassurance: what the alert means for the real secrets. Every bait is a
-/// decoy; only the autopsy can say the real ones were opened too.
-pub fn reassurance(a: &Alert) -> Vec<String> {
+/// reassurance: what the alert means for the real secrets, each line with
+/// whether it's good news. Every bait is a fake, so what it opened is worth
+/// nothing; whether it also read the real ones is the autopsy's answer, said
+/// only as far as ABA knows it.
+pub fn reassurance(a: &Alert) -> Vec<(bool, String)> {
     let mut v = Vec::new();
     if !a.baits.is_empty() {
-        v.push(
-            if a.baits.len() == 1 {
-                "It opened a decoy, not your real passwords."
-            } else {
-                "It opened decoys, not your real passwords."
-            }
-            .to_string(),
-        );
+        let what = if a.baits.len() == 1 {
+            "What it opened is a decoy, not your real passwords."
+        } else {
+            "What it opened are decoys, not your real passwords."
+        };
+        v.push((true, what.to_string()));
     }
-    match a.autopsy.as_ref().map(|x| x.answer.as_str()) {
-        Some(crate::alerts::ANSWER_READ) => {
-            v.push("It also opened real files: change the passwords the full report lists.".into())
-        }
+    let line = match a.autopsy.as_ref().map(|x| x.answer.as_str()) {
+        // Real stores were watched while it ran, and it read none of them.
         Some(crate::alerts::ANSWER_NO_SIGN) => {
-            v.push("No sign it opened your real ones either.".into())
+            (true, "No sign it opened your real ones either.".into())
         }
-        _ => {}
-    }
+        Some(crate::alerts::ANSWER_READ) => (
+            false,
+            "It also read your real files: change the passwords the full report lists.".into(),
+        ),
+        _ if a.baits.is_empty() => return v,
+        _ => (
+            false,
+            "ABA can't tell whether it also read your real passwords. If unsure, change them."
+                .into(),
+        ),
+    };
+    v.push(line);
     v
+}
+
+/// hero_line: the hero's one sentence about a waiting alert: who, what, and
+/// how it's held right now (only what's still true).
+pub fn hero_line(a: &Alert, st: Option<&State>) -> String {
+    let who = a.exe_name();
+    let who = if who.is_empty() {
+        "A program".to_string()
+    } else {
+        who
+    };
+    let what = match a.baits.first() {
+        Some(b) => format!("{who} tried to read {}.", b.name),
+        None => format!("{who}: {}.", a.title.trim_end_matches('.')),
+    };
+    let frozen = st.is_some_and(|s| s.frozen.iter().any(|f| f.alert_id == a.id));
+    let offline = st.is_some_and(|s| s.blocked.iter().any(|b| b.alert_id == a.id));
+    format!("{what}{}", held(frozen, offline))
+}
+
+/// held: " It's frozen and offline." or the part of it that's true.
+pub fn held(frozen: bool, offline: bool) -> &'static str {
+    match (frozen, offline) {
+        (true, true) => " It's frozen and offline.",
+        (true, false) => " It's frozen.",
+        (false, true) => " It's offline.",
+        (false, false) => "",
+    }
 }
 
 /// ago says how long ago t was, to the second while it's recent ("3 s ago").
