@@ -118,6 +118,23 @@ Tests Go que dependen de algo exclusivo de Go y se reescriben con la misma inten
 | netrec | `cost`, `dump` | Sin `MemStats`/`hex.Dump` (admin, ignorados) |
 | clipbait | `TestMain`, `system_windows_test.go` | Roles hijo como tests ignorados; test de servicio SYSTEM no portado (admin) |
 | etw | `TestLayouts` | Comprueba los tipos del crate `windows` |
+| minertrap | `trap_dns_and_recent_names` | Reintenta hasta 20 puertos si el TCP del puerto DNS lo ocupa otro test en paralelo |
+| procinfo | `autopsy_of_self` | Hasta 5 lecturas de memoria (páginas que liberan otros tests en paralelo) |
+| autopsy | varios | Tokens de bot y webhooks montados en tiempo de ejecución (Defender); sin el test de permisos de la carpeta de pruebas (solo fuera de Windows) |
+| engine | todos | `Ops` falso; goroutines → `thread::scope`; `DecideInstantOpWhy(…,0)` → `Op::Read` |
+| report | `TestShowPage…`, tokenizer | Tokenizer HTML y cliente HTTP mínimos a mano; `show_with` con navegador falso |
+| notify | variables de paquete | `show_autopsy_with`/`from_alert_on` reciben lo que Go cambiaba en globales |
+| install | app entry | Clave temporal `HKCU\Software\ABA-test-<pid>-…` (no `Uninstall`) y menú Inicio temporal |
+| update | `fakeReleases` | `Source` privado en vez de globales; servidor HTTPS falso con rustls+rcgen; test de `install.ps1` ignorado (VM) |
+| ui | `drive` | Teclas directas al formulario, sin pausas; mitad del test sin admin ignorada (VM) |
+| service | (sin tests Go) | `service_test.rs` nuevo: FNV, throttle, intents, línea de salud |
+| cli | `TestShowPage…`, help | `show_page_to` con escritor y navegador falso; test nuevo que coteja nombres y flags con el Go |
+| integration | `TestMain` | Hijo = test `read_helper` con variables de entorno; `holdOplock` → `instant::arm` |
+
+## Huecos conocidos frente al plan
+
+- CPU en reposo: el bucle `accept` de `minertrap` comprueba cada 25 ms mientras la trampa está activa (igual que la estructura del Go, pero no es CPU ~0). Medir en la VM.
+- El commit `Merge branch 'port/cli-tools'` no pasa clippy por sí solo (código muerto hasta la fusión de `cli-views`, el siguiente commit).
 
 ## Registro de sesiones
 

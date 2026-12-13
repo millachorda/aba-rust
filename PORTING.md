@@ -10,7 +10,9 @@ Reglas fijas para todos los módulos. Si un paquete necesita saltarse una, se ap
 - Lo exportado en Go (mayúscula) es `pub`. Lo no exportado es privado o `pub(crate)`.
   Sin `allow(dead_code)` general.
 - Nombres en `snake_case`. Tipos que chocan con el prelude de Rust se renombran
-  (`provenance.Result` es `provenance::Provenance`) y se apunta aquí.
+  (`provenance.Result` es `provenance::Provenance`) y se apunta aquí. Hechos: `netrec.Send`→`Sent`,
+  `netrec.Result`→`QueryResult`, `recorder.Result`→`Answer`, `doctor.Result`→`Finding`,
+  `autopsy.IOC*`→`Ioc*`, `classify.Final`→`r#final`.
 - Los comentarios del Go se conservan, traducidos a doc-comments.
 
 ## Tipos
