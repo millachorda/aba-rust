@@ -49,13 +49,13 @@ const DARK: Pal = Pal {
     selected: Color32::from_rgb(0x23, 0x30, 0x44),
     border: Color32::from_rgb(0x2e, 0x34, 0x3e),
     text: Color32::from_rgb(0xe8, 0xea, 0xed),
-    dim: Color32::from_rgb(0xa6, 0xad, 0xb9),
+    dim: Color32::from_rgb(0xb4, 0xba, 0xc5),
     accent: Color32::from_rgb(0x4c, 0x9a, 0xff),
     on_accent: Color32::from_rgb(0x0b, 0x16, 0x26),
-    good: Color32::from_rgb(0x4a, 0xc2, 0x6b),
+    good: Color32::from_rgb(0x5f, 0xd4, 0x7f),
     warn: Color32::from_rgb(0xe8, 0xb3, 0x39),
-    bad: Color32::from_rgb(0xff, 0x6b, 0x63),
-    info: Color32::from_rgb(0x6c, 0xb0, 0xff),
+    bad: Color32::from_rgb(0xff, 0x8a, 0x80),
+    info: Color32::from_rgb(0x85, 0xbf, 0xff),
 };
 
 const LIGHT: Pal = Pal {
@@ -65,13 +65,13 @@ const LIGHT: Pal = Pal {
     selected: Color32::from_rgb(0xe6, 0xef, 0xfc),
     border: Color32::from_rgb(0xdd, 0xe1, 0xe7),
     text: Color32::from_rgb(0x1b, 0x1f, 0x24),
-    dim: Color32::from_rgb(0x57, 0x60, 0x6a),
+    dim: Color32::from_rgb(0x4d, 0x55, 0x60),
     accent: Color32::from_rgb(0x0a, 0x64, 0xd6),
     on_accent: Color32::WHITE,
-    good: Color32::from_rgb(0x1a, 0x7f, 0x37),
-    warn: Color32::from_rgb(0x8a, 0x5a, 0x00),
-    bad: Color32::from_rgb(0xc9, 0x25, 0x2c),
-    info: Color32::from_rgb(0x0a, 0x64, 0xd6),
+    good: Color32::from_rgb(0x11, 0x63, 0x29),
+    warn: Color32::from_rgb(0x7a, 0x4f, 0x00),
+    bad: Color32::from_rgb(0xa4, 0x0e, 0x26),
+    info: Color32::from_rgb(0x05, 0x50, 0xae),
 };
 
 impl Pal {
@@ -300,11 +300,14 @@ fn button(ui: &mut Ui, ico: &str, text: &str, primary: bool, tip: &str) -> Respo
     r
 }
 
+/// How strongly chips and round icons are tinted: light, dark.
+const TINT: [f32; 2] = [0.12, 0.14];
+
 /// chip: a small rounded label tinted with its colour.
 fn chip(ui: &mut Ui, text: &str, c: Color32) {
     let dark = ui.visuals().dark_mode;
     Frame::new()
-        .fill(c.gamma_multiply(if dark { 0.18 } else { 0.12 }))
+        .fill(c.gamma_multiply(TINT[usize::from(dark)]))
         .corner_radius(CornerRadius::same(9))
         .inner_margin(Margin::symmetric(7, 1))
         .show(ui, |ui| {
@@ -394,7 +397,7 @@ fn round_icon(ui: &mut Ui, ico: &str, c: Color32, d: f32) {
     ui.painter().circle_filled(
         r.center(),
         d / 2.0,
-        c.gamma_multiply(if dark { 0.18 } else { 0.12 }),
+        c.gamma_multiply(TINT[usize::from(dark)]),
     );
     ui.painter().text(
         r.center(),
@@ -884,12 +887,12 @@ impl App {
             .inner_margin(Margin {
                 left: 18,
                 right: 14,
-                top: 9,
-                bottom: 9,
+                top: if compact() { 6 } else { 9 },
+                bottom: if compact() { 6 } else { 9 },
             })
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.spacing_mut().item_spacing.y = if compact() { 2.0 } else { 4.0 };
                 let tw = ui
                     .painter()
                     .layout_no_wrap(time.clone(), FontId::proportional(12.5), p.dim)
@@ -1411,7 +1414,7 @@ fn decoys(ui: &mut Ui, d: &StatusData, min_h: f32) {
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
                 // A chip never breaks: it moves to the next line whole.
                 let w = galley.size().x + 18.0;
-                if ui.available_width() < w {
+                if ui.available_size_before_wrap().x < w {
                     ui.end_row();
                 }
                 Frame::new()
@@ -1513,4 +1516,70 @@ fn health(ui: &mut Ui, d: &StatusData, min_h: f32) -> f32 {
     .response
     .rect
     .height()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG relative luminance of an sRGB colour.
+    fn lum(c: Color32) -> f64 {
+        let ch = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.040_45 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+    }
+
+    fn ratio(a: Color32, b: Color32) -> f64 {
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// What a tint `c` at `alpha` over `under` looks like (how chips and
+    /// round icons are filled).
+    fn over(under: Color32, c: Color32, alpha: f32) -> Color32 {
+        let m = |u: u8, v: u8| (f32::from(u) * (1.0 - alpha) + f32::from(v) * alpha).round() as u8;
+        Color32::from_rgb(
+            m(under.r(), c.r()),
+            m(under.g(), c.g()),
+            m(under.b(), c.b()),
+        )
+    }
+
+    #[test]
+    fn text_and_chips_keep_wcag_aa() {
+        for (name, p, tint) in [("dark", DARK, TINT[1]), ("light", LIGHT, TINT[0])] {
+            for (what, fg, bg) in [
+                ("text on surface", p.text, p.surface),
+                ("text on page", p.text, p.bg),
+                ("dim on surface", p.dim, p.surface),
+                ("dim on page", p.dim, p.bg),
+                ("dim on hover", p.dim, p.hover),
+                ("text on selected row", p.text, p.selected),
+                ("button text", p.on_accent, p.accent),
+            ] {
+                let r = ratio(fg, bg);
+                assert!(r >= 4.5, "{name}: {what} is {r:.2}:1");
+            }
+            for (what, c) in [
+                ("good", p.good),
+                ("warn", p.warn),
+                ("bad", p.bad),
+                ("info", p.info),
+                ("dim", p.dim),
+            ] {
+                for under in [p.surface, p.selected] {
+                    let r = ratio(c, over(under, c, tint));
+                    assert!(r >= 4.5, "{name}: {what} chip is {r:.2}:1");
+                }
+                let r = ratio(c, p.surface);
+                assert!(r >= 4.5, "{name}: {what} text is {r:.2}:1");
+            }
+        }
+    }
 }

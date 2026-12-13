@@ -92,7 +92,7 @@ impl Shared {
             return Ok("Demo: nothing was sent to any service.".into());
         }
         match svcctl::control(svcctl::CONTROL_CHECK_NOW) {
-            Ok(()) => Ok("Asked ABA to check its baits now.".into()),
+            Ok(()) => Ok("Asked ABA to check its decoys now.".into()),
             Err(_) if elevate => self.run_aba(CHECK_AS_ADMIN, true),
             Err(e) => Err(format!("Checking now needs administrator rights ({e:#}).")),
         }

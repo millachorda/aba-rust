@@ -413,7 +413,7 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
         }),
         health: vec![
             item("Event log", true, "file auditing on, events arriving"),
-            item("Instant freeze", true, "watching 9 baits"),
+            item("Instant freeze", true, "watching 9 decoys"),
             item("Network guard", true, "ready"),
         ],
         ..Default::default()
