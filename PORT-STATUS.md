@@ -82,7 +82,7 @@ El orden real de port sigue las dependencias del código, no las fases del plan:
 | engine | 2969 | 3195 | portado | 107 tests con `Ops` falso. Mapas Go→BTree (orden fijo). `process_details` sin test |
 | install | 1304 | 332 | portado | Registro de "Apps instaladas" y accesos directos idénticos a Go; tests en clave HKCU temporal. Pasos reales sin ejecutar (VM) |
 | doctor | 321 | 0 | portado | `Result`→`Finding`. `run`/`fix` sin ejecutar (tocan servicio y política de auditoría) |
-| update | 437 | 393 | pendiente | |
+| update | 437 | 393 | portado | ed25519 con `ring`, misma clave. Port fiel a `update.go` (GitHub, 1 clave). Ojo: el `install.ps1` del mismo commit upstream usa 3 claves y `update.abetterantivirus.com`: incoherencia upstream, su test Go ya falla. `apply` sin ejecutar (VM) |
 
 ## Fase 7: capa 6
 
