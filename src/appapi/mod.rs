@@ -69,7 +69,8 @@ impl Source {
 
 /// ValidAlertID: alert IDs are `YYYYMMDD-HHMMSS-hex` (Go: appapi.ValidAlertID).
 pub fn valid_alert_id(id: &str) -> bool {
-    static RE: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new("^[0-9]{8}-[0-9]{6}-[0-9a-f]{4,8}$").expect("regex"));
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[0-9]{8}-[0-9]{6}-[0-9a-f]{4,8}$").expect("regex")
+    });
     RE.is_match(id)
 }

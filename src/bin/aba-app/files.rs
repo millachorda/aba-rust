@@ -29,10 +29,6 @@ pub fn probe_file() -> PathBuf {
     app_dir().join("probe.json")
 }
 
-pub fn debug_log_file() -> PathBuf {
-    app_dir().join("debug.log")
-}
-
 /// One request file per Windows session (Go: paths.AppOpenRequestFile).
 fn open_request_file() -> PathBuf {
     app_dir().join(format!("open-request-{}.json", session_id()))
@@ -87,7 +83,10 @@ pub fn leave_open_request(alert: &str) -> std::io::Result<()> {
         alert: alert.into(),
         time: Some(Local::now()),
     };
-    write_atomic(&open_request_file(), &serde_json::to_vec(&r).unwrap_or_default())
+    write_atomic(
+        &open_request_file(),
+        &serde_json::to_vec(&r).unwrap_or_default(),
+    )
 }
 
 /// take_open_request is Pending: the alert a second start asked for, once.

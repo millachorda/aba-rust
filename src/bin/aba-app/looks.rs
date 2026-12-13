@@ -59,7 +59,12 @@ pub fn valid(p: &Prefs) -> bool {
 /// i18n_match maps a language tag ("es-ES", "pt_BR", "de") to one the page
 /// has (Go: i18n.match).
 pub fn i18n_match(tag: &str) -> Option<&'static str> {
-    let t = tag.split(['.', '@']).next().unwrap_or("").replace('_', "-").to_lowercase();
+    let t = tag
+        .split(['.', '@'])
+        .next()
+        .unwrap_or("")
+        .replace('_', "-")
+        .to_lowercase();
     let primary = t.split('-').next().unwrap_or("");
     match primary {
         "en" => Some("en"),
@@ -92,7 +97,10 @@ impl Looks {
     }
 
     pub fn prefs(&self) -> Prefs {
-        self.prefs.lock().map(|p| p.clone()).unwrap_or_else(|_| default_prefs())
+        self.prefs
+            .lock()
+            .map(|p| p.clone())
+            .unwrap_or_else(|_| default_prefs())
     }
 
     pub fn system_theme(&self) -> String {
@@ -103,10 +111,10 @@ impl Looks {
     /// display language the page has, else English.
     pub fn lang(&self) -> String {
         let p = self.prefs();
-        if p.lang != "system" {
-            if let Some(l) = i18n_match(&p.lang) {
-                return l.into();
-            }
+        if p.lang != "system"
+            && let Some(l) = i18n_match(&p.lang)
+        {
+            return l.into();
         }
         self.system_langs
             .iter()
@@ -178,8 +186,13 @@ fn system_languages() -> Vec<String> {
             return Vec::new();
         }
         let mut buf = vec![0u16; len as usize];
-        if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, Some(PWSTR(buf.as_mut_ptr())), &mut len)
-            .is_err()
+        if GetUserPreferredUILanguages(
+            MUI_LANGUAGE_NAME,
+            &mut count,
+            Some(PWSTR(buf.as_mut_ptr())),
+            &mut len,
+        )
+        .is_err()
         {
             return Vec::new();
         }
@@ -210,7 +223,10 @@ mod tests {
             lang: "xx".into(),
             zoom: 3,
         });
-        assert_eq!((p.theme.as_str(), p.lang.as_str(), p.zoom), ("system", "system", 100));
+        assert_eq!(
+            (p.theme.as_str(), p.lang.as_str(), p.zoom),
+            ("system", "system", 100)
+        );
         assert!(valid(&Prefs {
             theme: "dark".into(),
             lang: "fr".into(),

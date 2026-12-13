@@ -47,12 +47,6 @@ impl Guard {
         }
     }
 
-    pub fn failed(&self, e: String) {
-        if let Ok(mut l) = self.error.lock() {
-            *l = e;
-        }
-    }
-
     pub fn status(&self) -> GuardStatus {
         let error = self.error.lock().map(|e| e.clone()).unwrap_or_default();
         GuardStatus {

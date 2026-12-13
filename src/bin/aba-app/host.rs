@@ -24,7 +24,6 @@ include!(concat!(env!("OUT_DIR"), "/frontend.rs"));
 pub enum UserEvent {
     Reply { id: u64, ok: bool, json: String },
     Cmd(WindowCmd),
-    Show,
 }
 
 pub struct Options {
@@ -34,9 +33,27 @@ pub struct Options {
 
 /// Names the page may call on window.go.main.API (js/bridge.js).
 const METHODS: &[&str] = &[
-    "Info", "Snapshot", "Alert", "History", "Baits", "Settings", "Locked", "Catalog", "Trusted",
-    "WelcomeDone", "SetupLeft", "WhatsNewSeen", "Act", "Progress", "OpenElevated", "Copy",
-    "SetPrefs", "Pending", "SelftestDone", "Probe", "ProbeConfirm",
+    "Info",
+    "Snapshot",
+    "Alert",
+    "History",
+    "Baits",
+    "Settings",
+    "Locked",
+    "Catalog",
+    "Trusted",
+    "WelcomeDone",
+    "SetupLeft",
+    "WhatsNewSeen",
+    "Act",
+    "Progress",
+    "OpenElevated",
+    "Copy",
+    "SetPrefs",
+    "Pending",
+    "SelftestDone",
+    "Probe",
+    "ProbeConfirm",
 ];
 
 fn init_script() -> String {
@@ -102,7 +119,9 @@ fn content_security_policy(index: &[u8]) -> String {
     let re = regex::Regex::new(r#"(?s)<script type="importmap">(.*?)</script>"#).expect("regex");
     let hash = re
         .captures(&html)
-        .map(|c| base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(c[1].as_bytes())))
+        .map(|c| {
+            base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(c[1].as_bytes()))
+        })
         .map(|h| format!(" 'sha256-{h}'"))
         .unwrap_or_default();
     format!(
@@ -179,7 +198,11 @@ pub fn run(
     on_proxy(proxy.clone());
     let api = Arc::new(make_api(proxy.clone()));
 
-    let bg = if opts.dark { (0x0b, 0x0c, 0x0b, 0xff) } else { (0xee, 0xf2, 0xee, 0xff) };
+    let bg = if opts.dark {
+        (0x0b, 0x0c, 0x0b, 0xff)
+    } else {
+        (0xee, 0xf2, 0xee, 0xff)
+    };
     let window = WindowBuilder::new()
         .with_title("ABA")
         .with_window_classname("ABAAppWindow")
@@ -191,7 +214,11 @@ pub fn run(
         .build(&event_loop)?;
     crate::fit::fit_work_area(&window);
 
-    let index = FRONTEND.iter().find(|(p, _)| *p == "index.html").map(|(_, d)| *d).unwrap_or(&[]);
+    let index = FRONTEND
+        .iter()
+        .find(|(p, _)| *p == "index.html")
+        .map(|(_, d)| *d)
+        .unwrap_or(&[]);
     let csp = content_security_policy(index);
     let mut ctx = WebContext::new(Some(opts.data_dir.clone()));
 
@@ -236,8 +263,16 @@ pub fn run(
             match msg.get("t").and_then(Value::as_str).unwrap_or("") {
                 "call" => {
                     let id = msg.get("id").and_then(Value::as_u64).unwrap_or(0);
-                    let m = msg.get("m").and_then(Value::as_str).unwrap_or("").to_string();
-                    let a = msg.get("a").and_then(Value::as_array).cloned().unwrap_or_default();
+                    let m = msg
+                        .get("m")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let a = msg
+                        .get("a")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
                     let api = ipc_api.clone();
                     let proxy = ipc_proxy.clone();
                     std::thread::spawn(move || {
@@ -263,8 +298,14 @@ pub fn run(
                 window.set_visible(true);
                 window.set_focus();
             }
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *flow = ControlFlow::Exit,
-            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => *flow = ControlFlow::Exit,
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } => {
                 let _ = webview.evaluate_script(&format!(
                     "window.__abaMaxed && window.__abaMaxed({})",
                     window.is_maximized()
@@ -272,11 +313,6 @@ pub fn run(
             }
             Event::UserEvent(UserEvent::Reply { id, ok, json }) => {
                 let _ = webview.evaluate_script(&format!("window.__abaReply({id},{ok},{json})"));
-            }
-            Event::UserEvent(UserEvent::Show) => {
-                window.set_visible(true);
-                window.set_minimized(false);
-                window.set_focus();
             }
             Event::UserEvent(UserEvent::Cmd(cmd)) => match cmd {
                 WindowCmd::Quit => *flow = ControlFlow::Exit,

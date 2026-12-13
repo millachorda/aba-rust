@@ -11,7 +11,9 @@ use windows::core::{HSTRING, PCWSTR, w};
 /// is_elevated: this process runs with administrator rights.
 pub fn is_elevated() -> bool {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
+    use windows::Win32::Security::{
+        GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+    };
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     // SAFETY: plain token query on our own process.
     unsafe {
@@ -47,7 +49,14 @@ pub fn relaunch(args: &[String]) -> Result<(), String> {
     let params = HSTRING::from(params);
     // SAFETY: ShellExecuteW with valid wide strings.
     let r = unsafe {
-        ShellExecuteW(None, w!("runas"), &file, &params, PCWSTR::null(), SW_SHOWNORMAL)
+        ShellExecuteW(
+            None,
+            w!("runas"),
+            &file,
+            &params,
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
     };
     if r.0 as isize > 32 {
         Ok(())
@@ -57,14 +66,24 @@ pub fn relaunch(args: &[String]) -> Result<(), String> {
 }
 
 fn wide(s: &str) -> Vec<u16> {
-    std::ffi::OsStr::new(s).encode_wide().chain(Some(0)).collect()
+    std::ffi::OsStr::new(s)
+        .encode_wide()
+        .chain(Some(0))
+        .collect()
 }
 
 /// confirm asks yes or no in a message box (Go: confirmBox).
 pub fn confirm(title: &str, text: &str) -> bool {
     let (t, x) = (wide(title), wide(text));
     // SAFETY: valid null-terminated wide strings.
-    unsafe { MessageBoxW(None, PCWSTR(x.as_ptr()), PCWSTR(t.as_ptr()), MB_YESNO | MB_ICONQUESTION) == IDYES }
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(x.as_ptr()),
+            PCWSTR(t.as_ptr()),
+            MB_YESNO | MB_ICONQUESTION,
+        ) == IDYES
+    }
 }
 
 /// message shows a problem that keeps the window from opening (Go: messageBox).

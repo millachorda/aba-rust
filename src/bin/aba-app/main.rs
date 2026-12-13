@@ -19,6 +19,7 @@ mod host;
 mod looks;
 mod shims;
 mod single;
+mod tray;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -58,7 +59,9 @@ fn parse(args: &[String]) -> Result<Flags, String> {
                 return Ok(v.clone());
             }
             i += 1;
-            args.get(i).cloned().ok_or(format!("flag needs an argument: -{name}"))
+            args.get(i)
+                .cloned()
+                .ok_or(format!("flag needs an argument: -{name}"))
         };
         match name {
             "alert" => f.alert = value()?,
@@ -109,16 +112,19 @@ fn main() {
         }
     };
     if f.tray {
-        // The tray icon lives in the service's sign-in start; see tray.rs.
-        std::process::exit(0);
+        tray::run(looks::Looks::new().lang(), version());
+        return;
     }
     let elevated = elevate::is_elevated();
     if f.elevate && !elevated {
-        let rest: Vec<String> = args.iter().filter(|a| a.trim_start_matches('-') != "elevate").cloned().collect();
-        match elevate::relaunch(&rest) {
-            Ok(()) => std::process::exit(0),
-            // Declined: open as you are, in the limited window.
-            Err(_) => {}
+        let rest: Vec<String> = args
+            .iter()
+            .filter(|a| a.trim_start_matches('-') != "elevate")
+            .cloned()
+            .collect();
+        // Declined: open as you are, in the limited window.
+        if elevate::relaunch(&rest).is_ok() {
+            std::process::exit(0);
         }
     }
     let mode = if elevated { "full" } else { "locked" };
@@ -170,7 +176,9 @@ fn main() {
             probe: f.probe,
             looks,
             guard,
-            actor: appapi::act::Actor { aba: app_dir.join("aba.exe") },
+            actor: appapi::act::Actor {
+                aba: app_dir.join("aba.exe"),
+            },
             app_dir,
             done: AtomicBool::new(false),
             selftest_out: f.selftest_out.clone(),

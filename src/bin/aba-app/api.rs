@@ -51,7 +51,11 @@ fn to_value<T: serde::Serialize>(v: T) -> Answer {
 
 impl Api {
     fn full(&self) -> Result<(), String> {
-        if self.mode == "full" { Ok(()) } else { Err(LOCKED.into()) }
+        if self.mode == "full" {
+            Ok(())
+        } else {
+            Err(LOCKED.into())
+        }
     }
 
     /// source reads config, state and alerts (Go: API.source).
@@ -67,7 +71,11 @@ impl Api {
             "Alert" => {
                 let id = arg_str(a, 0);
                 self.full()?;
-                to_value(self.source()?.alert_view(&id).map_err(|e| format!("{e:#}"))?)
+                to_value(
+                    self.source()?
+                        .alert_view(&id)
+                        .map_err(|e| format!("{e:#}"))?,
+                )
             }
             "History" => to_value(self.source()?.history_view()),
             "Baits" => to_value(self.source()?.baits_view()),
@@ -85,7 +93,11 @@ impl Api {
                 let left: Vec<String> = a
                     .first()
                     .and_then(Value::as_array)
-                    .map(|v| v.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                    .map(|v| {
+                        v.iter()
+                            .filter_map(|s| s.as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default();
                 shims::whatsnew_seen_all();
                 let ok = files::mark_welcomed(chrono::Local::now());
@@ -96,7 +108,11 @@ impl Api {
                 let ids: Vec<String> = a
                     .first()
                     .and_then(Value::as_array)
-                    .map(|v| v.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                    .map(|v| {
+                        v.iter()
+                            .filter_map(|s| s.as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default();
                 Ok(json!(shims::whatsnew_mark_seen(&ids)))
             }
@@ -105,7 +121,10 @@ impl Api {
                 if self.selftest {
                     return Err("not during the self-test".into());
                 }
-                to_value(self.actor.act(&arg_str(a, 0), &arg_str(a, 1), &arg_str(a, 2)))
+                to_value(
+                    self.actor
+                        .act(&arg_str(a, 0), &arg_str(a, 1), &arg_str(a, 2)),
+                )
             }
             "Progress" => {
                 self.full()?;
@@ -206,7 +225,11 @@ impl Api {
     /// closes the window (Go: API.SelftestDone).
     fn selftest_done(&self, report: &str) {
         let page: Value = serde_json::from_str(report).unwrap_or(Value::Null);
-        let page_error = page.get("error").and_then(Value::as_str).unwrap_or("").to_string();
+        let page_error = page
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         let guard = self.guard.status();
         let mut problems: Vec<String> = Vec::new();
         if !page_error.is_empty() {
