@@ -12,7 +12,7 @@ use chrono::{DateTime, Duration, Local};
 
 use crate::alerts::{ActionResult, Alert, BaitHit, Process};
 use crate::config::{
-    ACTION_BLOCK_PROGRAM, ACTION_FREEZE, BaitState, Config, FrozenProcess, HealthItem, State,
+    ACTION_FREEZE, ACTION_KILL, BaitState, Config, HealthItem, State,
     TIER_CRITICAL, TIER_INFO, TIER_WARN, UpdateStatus,
 };
 use crate::ui::StatusData;
@@ -213,7 +213,8 @@ pub fn find_aba(app_dir: &str, installed: &str) -> Option<String> {
         .find(|p| !p.is_empty() && std::fs::metadata(p).is_ok_and(|m| m.is_file()))
 }
 
-/// demo is what `aba-app --demo` shows: a protected PC with three alerts (or,
+/// demo is what `aba-app --demo` shows: a protected PC with three alerts, the
+/// critical one frozen and ended (or,
 /// limited, the counts a non-administrator sees). Made up; nothing is read.
 pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
     let ago_s = |s: i64| Some(now - Duration::seconds(s));
@@ -309,19 +310,16 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
             ..Default::default()
         },
         ActionResult {
-            action: ACTION_BLOCK_PROGRAM,
+            action: ACTION_KILL,
             ok: true,
             ..Default::default()
         },
     ];
+    a.verdict.reasons = vec![
+        "Not signed by anyone, and started from your Downloads folder.".into(),
+        "Read a browser's saved passwords, which only that browser does.".into(),
+    ];
     a.latency_ms = 38;
-    st.frozen = vec![FrozenProcess {
-        pid: 4246,
-        image: r"C:\Users\demo\Downloads\free-game-setup.exe".into(),
-        alert_id: a.id.clone(),
-        since: a.time,
-        ..Default::default()
-    }];
     let mut b = alert(
         "d4e5f6",
         180,

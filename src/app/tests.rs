@@ -14,10 +14,11 @@ fn protected() -> StatusData {
 fn badge_follows_the_dashboard_order() {
     let now = Local::now();
     let mut d = protected();
-    // demo holds a frozen process: that's a response under way.
+    assert_eq!(badge(&d, now), (Badge::Protected, "9 baits armed.".into()));
+    // A frozen process is a response under way.
+    d.state.as_mut().unwrap().frozen = vec![Default::default()];
     assert_eq!(badge(&d, now).0, Badge::Attention);
     d.state.as_mut().unwrap().frozen.clear();
-    assert_eq!(badge(&d, now), (Badge::Protected, "9 baits armed.".into()));
 
     d.state.as_mut().unwrap().heartbeat = Some(now - Duration::minutes(5));
     let (b, why) = badge(&d, now);

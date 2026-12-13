@@ -8,6 +8,8 @@
 //!   aba-app --tray        start in the tray, window closed (at sign-in)
 //!   aba-app --demo        made-up data; nothing is read, run or sent
 //!   aba-app --demo-limited  the same, as a non-administrator sees it
+//!   --theme=light|dark, --size=WxH  override Windows' theme and the window size
+//!   --snapshot <out.png> [--select=N]  draw the demo to a PNG, no window at all
 
 #![windows_subsystem = "windows"]
 
@@ -20,6 +22,7 @@ use aba::{app, notify, paths, svcctl};
 use eframe::egui;
 
 mod gui;
+mod snapshot;
 mod tray;
 
 /// What reads the status (the real one, or `--demo`'s).
@@ -102,7 +105,40 @@ pub const CHECK_AS_ADMIN: &[&str] = &["doctor", "--fix"];
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a == f);
+    let value = |name: &str| {
+        args.iter()
+            .find_map(|a| a.strip_prefix(name)?.strip_prefix('='))
+            .map(str::to_string)
+    };
+    let size = value("--size")
+        .and_then(|s| {
+            let (w, h) = s.split_once('x')?;
+            Some([w.parse().ok()?, h.parse().ok()?])
+        })
+        .unwrap_or([1180.0f32, 780.0]);
+    let theme = match value("--theme").as_deref() {
+        Some("light") => egui::ThemePreference::Light,
+        Some("dark") => egui::ThemePreference::Dark,
+        _ => egui::ThemePreference::System,
+    };
     let limited_demo = has("--demo-limited");
+    if let Some(i) = args.iter().position(|a| a == "--snapshot") {
+        // Always the demo data: a snapshot never reads the system.
+        let shared = Arc::new(Shared {
+            data: Mutex::new(Arc::new(app::demo(limited_demo, chrono::Local::now()))),
+            ctx: OnceLock::new(),
+            hidden: AtomicBool::new(false),
+            demo: true,
+            aba: None,
+        });
+        let out = args.get(i + 1).cloned().unwrap_or_else(|| "aba-app.png".into());
+        let select = value("--select").and_then(|v| v.parse().ok());
+        let code = match snapshot::run(shared, &out, size, theme, select) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
+        std::process::exit(code);
+    }
     let demo = limited_demo || has("--demo");
     if !demo && !single_instance() {
         tray::wake_other();
@@ -137,8 +173,8 @@ fn main() {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(title)
-            .with_inner_size([980.0, 680.0])
-            .with_min_inner_size([760.0, 520.0])
+            .with_inner_size(size)
+            .with_min_inner_size([880.0, 580.0])
             .with_icon(icon),
         ..Default::default()
     };
@@ -146,13 +182,14 @@ fn main() {
         title,
         opts,
         Box::new(move |cc| {
+            cc.egui_ctx.set_theme(theme);
             let _ = shared.ctx.set(cc.egui_ctx.clone());
             let s = shared.clone();
             std::thread::Builder::new()
                 .name("tray".into())
                 .spawn(move || tray::run(s, load))
                 .map_err(|e| e.to_string())?;
-            Ok(Box::new(gui::App::new(cc, shared)))
+            Ok(Box::new(gui::App::new(&cc.egui_ctx, shared)))
         }),
     );
 }

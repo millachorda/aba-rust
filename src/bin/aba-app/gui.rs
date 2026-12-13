@@ -1,33 +1,200 @@
-//! The window: status at the top, the two cards, the alerts, the actions.
+//! The window: a status hero, four figures, health and alerts side by side,
+//! an alert's details on the right, and a status line at the bottom.
+//!
+//! Dark or light follows Windows. Text is Segoe UI (Variable on Windows 11)
+//! and the icons are Segoe Fluent Icons (MDL2 Assets on Windows 10), loaded
+//! from the system's own fonts folder: nothing is bundled.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use aba::alerts::{self, Alert};
 use aba::app::{self, Badge};
+use aba::svcctl;
 use aba::ui::StatusData;
-use aba::{notify, svcctl};
 use chrono::{DateTime, Local};
 use eframe::egui::{
-    self, Color32, CornerRadius, Frame, Margin, RichText, Sense, TextureHandle, Ui, Vec2,
+    self, Color32, CornerRadius, FontFamily, FontId, Frame, Key, Layout, Margin, Pos2, Rect,
+    Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, vec2,
 };
 
 use crate::{CHECK_AS_ADMIN, Shared};
 
-const BG: Color32 = Color32::from_rgb(24, 26, 30);
-const CARD_BG: Color32 = Color32::from_rgb(34, 37, 43);
-const ROW_HOVER: Color32 = Color32::from_rgb(44, 48, 56);
-const ROW_SELECTED: Color32 = Color32::from_rgb(52, 60, 74);
-const DIM: Color32 = Color32::from_rgb(150, 156, 166);
-const TEXT: Color32 = Color32::from_rgb(226, 229, 234);
+// ---- look ----
 
-fn rgb(c: [u8; 3]) -> Color32 {
-    Color32::from_rgb(c[0], c[1], c[2])
+/// The colours of one theme. Text colours keep WCAG AA (4.5:1) on `surface`.
+#[derive(Clone, Copy)]
+struct Pal {
+    bg: Color32,
+    surface: Color32,
+    hover: Color32,
+    selected: Color32,
+    border: Color32,
+    text: Color32,
+    dim: Color32,
+    accent: Color32,
+    on_accent: Color32,
+    good: Color32,
+    warn: Color32,
+    bad: Color32,
+    info: Color32,
 }
 
-/// A line under the buttons, and the administrator retry it may offer.
+const DARK: Pal = Pal {
+    bg: Color32::from_rgb(0x15, 0x17, 0x1c),
+    surface: Color32::from_rgb(0x1f, 0x23, 0x2a),
+    hover: Color32::from_rgb(0x27, 0x2c, 0x35),
+    selected: Color32::from_rgb(0x23, 0x30, 0x44),
+    border: Color32::from_rgb(0x2e, 0x34, 0x3e),
+    text: Color32::from_rgb(0xe8, 0xea, 0xed),
+    dim: Color32::from_rgb(0xa6, 0xad, 0xb9),
+    accent: Color32::from_rgb(0x4c, 0x9a, 0xff),
+    on_accent: Color32::from_rgb(0x0b, 0x16, 0x26),
+    good: Color32::from_rgb(0x4a, 0xc2, 0x6b),
+    warn: Color32::from_rgb(0xe8, 0xb3, 0x39),
+    bad: Color32::from_rgb(0xff, 0x6b, 0x63),
+    info: Color32::from_rgb(0x6c, 0xb0, 0xff),
+};
+
+const LIGHT: Pal = Pal {
+    bg: Color32::from_rgb(0xf3, 0xf4, 0xf6),
+    surface: Color32::from_rgb(0xff, 0xff, 0xff),
+    hover: Color32::from_rgb(0xf0, 0xf3, 0xf7),
+    selected: Color32::from_rgb(0xe6, 0xef, 0xfc),
+    border: Color32::from_rgb(0xdd, 0xe1, 0xe7),
+    text: Color32::from_rgb(0x1b, 0x1f, 0x24),
+    dim: Color32::from_rgb(0x57, 0x60, 0x6a),
+    accent: Color32::from_rgb(0x0a, 0x64, 0xd6),
+    on_accent: Color32::WHITE,
+    good: Color32::from_rgb(0x1a, 0x7f, 0x37),
+    warn: Color32::from_rgb(0x9a, 0x67, 0x00),
+    bad: Color32::from_rgb(0xc9, 0x25, 0x2c),
+    info: Color32::from_rgb(0x0a, 0x64, 0xd6),
+};
+
+impl Pal {
+    fn of(ui: &Ui) -> Pal {
+        if ui.visuals().dark_mode { DARK } else { LIGHT }
+    }
+    fn badge(&self, b: Badge) -> Color32 {
+        match b {
+            Badge::Protected => self.good,
+            Badge::Attention => self.warn,
+            Badge::NotRunning => self.bad,
+            Badge::NotInstalled => self.dim,
+        }
+    }
+    fn tier(&self, t: &aba::config::Tier) -> Color32 {
+        match t.as_str() {
+            "critical" => self.bad,
+            "warn" => self.warn,
+            _ => self.info,
+        }
+    }
+}
+
+// Segoe Fluent Icons / Segoe MDL2 Assets code points.
+const I_CHECK: &str = "\u{E73E}";
+const I_CROSS: &str = "\u{E711}";
+const I_WARN: &str = "\u{E7BA}";
+const I_INFO: &str = "\u{E946}";
+const I_LOCK: &str = "\u{E72E}";
+const I_GLOBE: &str = "\u{E774}";
+const I_PAUSE: &str = "\u{E769}";
+const I_BLOCK: &str = "\u{E733}";
+const I_REFRESH: &str = "\u{E72C}";
+const I_DOC: &str = "\u{E8A5}";
+const I_CLOCK: &str = "\u{E823}";
+const I_ADMIN: &str = "\u{E7EF}";
+const I_BAIT: &str = "\u{E8D7}"; // a key: baits are fake secrets
+const I_UPDATE: &str = "\u{E895}";
+const I_APP: &str = "\u{E74C}";
+
+fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("semibold".into()))
+}
+fn icon_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("icons".into()))
+}
+fn icon(s: &str, size: f32, c: Color32) -> RichText {
+    RichText::new(s).font(icon_font(size)).color(c)
+}
+
+/// Loads Segoe UI and the icon font from Windows' fonts folder (egui's own
+/// fonts stay as the fallback, so a missing file only looks plainer).
+fn install_fonts(ctx: &egui::Context) {
+    let dir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()) + r"\Fonts\";
+    let read = |names: &[&str]| {
+        names
+            .iter()
+            .find_map(|n| std::fs::read(dir.clone() + n).ok())
+    };
+    let mut defs = egui::FontDefinitions::default();
+    let base = defs
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    defs.families
+        .insert(FontFamily::Name("semibold".into()), base.clone());
+    defs.families
+        .insert(FontFamily::Name("icons".into()), base.clone());
+    for (key, files, family) in [
+        ("icons", &["SegoeIcons.ttf", "segmdl2.ttf"][..], "icons"),
+        ("segoe", &["SegUIVar.ttf", "segoeui.ttf"][..], ""),
+        ("segoe-sb", &["seguisb.ttf"][..], "semibold"),
+    ] {
+        let Some(b) = read(files) else { continue };
+        defs.font_data
+            .insert(key.into(), Arc::new(egui::FontData::from_owned(b)));
+        let fam = if family.is_empty() {
+            FontFamily::Proportional
+        } else {
+            FontFamily::Name(family.into())
+        };
+        defs.families.entry(fam).or_default().insert(0, key.into());
+    }
+    ctx.set_fonts(defs);
+}
+
+fn visuals(p: Pal, dark: bool) -> egui::Visuals {
+    let mut v = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    v.panel_fill = p.bg;
+    v.window_fill = p.surface;
+    v.extreme_bg_color = p.bg;
+    v.faint_bg_color = p.hover;
+    v.window_stroke = Stroke::new(1.0, p.border);
+    v.selection.bg_fill = p.accent.gamma_multiply(0.35);
+    v.selection.stroke = Stroke::new(2.0, p.accent);
+    v.hyperlink_color = p.accent;
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
+    for (w, fill) in [
+        (&mut v.widgets.inactive, p.hover),
+        (&mut v.widgets.hovered, p.selected),
+        (&mut v.widgets.active, p.selected),
+        (&mut v.widgets.open, p.selected),
+    ] {
+        w.corner_radius = CornerRadius::same(6);
+        w.bg_fill = fill;
+        w.weak_bg_fill = fill;
+        w.fg_stroke = Stroke::new(1.0, p.text);
+        w.bg_stroke = Stroke::new(1.0, p.border);
+        w.expansion = 0.0;
+    }
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent.gamma_multiply(0.6));
+    v
+}
+
+// ---- state ----
+
+/// A line in the status bar, and the administrator retry it may offer.
 struct Msg {
     text: String,
     ok: bool,
@@ -38,54 +205,32 @@ pub struct App {
     shared: Arc<Shared>,
     selected: Option<String>,
     msg: Option<Msg>,
-    shields: HashMap<Badge, TextureHandle>,
     frames: u32,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, shared: Arc<Shared>) -> App {
-        let ctx = &cc.egui_ctx;
-        let mut v = egui::Visuals::dark();
-        v.panel_fill = BG;
-        v.window_fill = BG;
-        v.override_text_color = Some(TEXT);
-        ctx.set_theme(egui::Theme::Dark);
-        ctx.set_visuals_of(egui::Theme::Dark, v);
-        ctx.global_style_mut(|s| {
-            for (ts, size) in [
-                (egui::TextStyle::Body, 15.0),
-                (egui::TextStyle::Button, 15.0),
-                (egui::TextStyle::Heading, 20.0),
-                (egui::TextStyle::Small, 12.5),
-            ] {
-                if let Some(f) = s.text_styles.get_mut(&ts) {
-                    f.size = size;
-                }
-            }
-            s.spacing.button_padding = Vec2::new(12.0, 6.0);
-            s.spacing.item_spacing = Vec2::new(8.0, 6.0);
+    pub fn new(ctx: &egui::Context, shared: Arc<Shared>) -> App {
+        install_fonts(ctx);
+        ctx.set_visuals_of(egui::Theme::Dark, visuals(DARK, true));
+        ctx.set_visuals_of(egui::Theme::Light, visuals(LIGHT, false));
+        ctx.all_styles_mut(|s| {
+            let mut ts = BTreeMap::new();
+            ts.insert(egui::TextStyle::Body, FontId::proportional(14.5));
+            ts.insert(egui::TextStyle::Button, FontId::proportional(14.5));
+            ts.insert(egui::TextStyle::Small, FontId::proportional(12.5));
+            ts.insert(egui::TextStyle::Heading, semibold(18.0));
+            ts.insert(egui::TextStyle::Monospace, FontId::monospace(13.0));
+            s.text_styles = ts;
+            s.spacing.item_spacing = vec2(8.0, 8.0);
+            s.spacing.button_padding = vec2(14.0, 7.0);
+            s.spacing.interact_size.y = 32.0;
         });
         App {
             shared,
             selected: None,
             msg: None,
-            shields: HashMap::new(),
             frames: 0,
         }
-    }
-
-    fn shield(&mut self, ctx: &egui::Context, b: Badge) -> TextureHandle {
-        self.shields
-            .entry(b)
-            .or_insert_with(|| {
-                let px = app::shield_rgba(96, b.rgb(), b == Badge::Protected);
-                ctx.load_texture(
-                    format!("shield-{b:?}"),
-                    egui::ColorImage::from_rgba_unmultiplied([96, 96], &px),
-                    egui::TextureOptions::LINEAR,
-                )
-            })
-            .clone()
     }
 
     fn act(&mut self, r: Result<String, String>, admin: Option<&'static [&'static str]>) {
@@ -104,8 +249,186 @@ impl App {
     }
 }
 
+// ---- small pieces ----
+
+/// focus_ring draws the keyboard focus around a widget.
+fn focus_ring(ui: &Ui, r: &Response, radius: u8) {
+    if r.has_focus() {
+        let p = Pal::of(ui);
+        ui.painter().rect_stroke(
+            r.rect.expand(2.0),
+            CornerRadius::same(radius + 2),
+            Stroke::new(2.0, p.accent),
+            StrokeKind::Outside,
+        );
+    }
+}
+
+/// button with an icon; primary is filled with the accent colour.
+fn button(ui: &mut Ui, ico: &str, text: &str, primary: bool, tip: &str) -> Response {
+    let p = Pal::of(ui);
+    let (fg, fill) = if primary {
+        (p.on_accent, p.accent)
+    } else {
+        (p.text, p.hover)
+    };
+    let mut job = egui::text::LayoutJob::default();
+    let mut icon_fmt = egui::TextFormat::simple(icon_font(14.0), fg);
+    icon_fmt.valign = egui::Align::Center;
+    job.append(ico, 0.0, icon_fmt);
+    let mut text_fmt = egui::TextFormat::simple(semibold(14.5), fg);
+    text_fmt.valign = egui::Align::Center;
+    job.append(text, 8.0, text_fmt);
+    let r = ui
+        .add(
+            egui::Button::new(job)
+                .fill(fill)
+                .stroke(if primary {
+                    Stroke::NONE
+                } else {
+                    Stroke::new(1.0, p.border)
+                })
+                .corner_radius(CornerRadius::same(6))
+                .min_size(vec2(0.0, 34.0)),
+        )
+        .on_hover_text(tip);
+    focus_ring(ui, &r, 6);
+    r
+}
+
+/// chip: a small rounded label tinted with its colour.
+fn chip(ui: &mut Ui, text: &str, c: Color32) {
+    let dark = ui.visuals().dark_mode;
+    Frame::new()
+        .fill(c.gamma_multiply(if dark { 0.18 } else { 0.12 }))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.add(
+                egui::Label::new(RichText::new(text).font(semibold(12.0)).color(c))
+                    .selectable(false),
+            );
+        });
+}
+
+/// card: a rounded surface filling the width it's given.
+fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    let p = Pal::of(ui);
+    Frame::new()
+        .fill(p.surface)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(20))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+}
+
+fn card_title(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).font(semibold(16.0)));
+}
+
+/// round_icon: an icon in a tinted circle.
+fn round_icon(ui: &mut Ui, ico: &str, c: Color32, d: f32) {
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(d), Sense::hover());
+    let dark = ui.visuals().dark_mode;
+    ui.painter().circle_filled(
+        r.center(),
+        d / 2.0,
+        c.gamma_multiply(if dark { 0.18 } else { 0.12 }),
+    );
+    ui.painter().text(
+        r.center(),
+        egui::Align2::CENTER_CENTER,
+        ico,
+        icon_font(d * 0.45),
+        c,
+    );
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
+/// The shield, drawn: a filled body, a lighter face, and the mark for the
+/// status. pulse (0..1) rings it while something needs attention.
+fn paint_shield(ui: &mut Ui, size: f32, c: Color32, b: Badge, pulse: Option<f32>) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let painter = ui.painter().clone();
+    let at = |u: f32, v: f32| Pos2::new(rect.left() + u * size, rect.top() + v * size);
+    if let Some(t) = pulse {
+        painter.circle_filled(
+            rect.center(),
+            size * (0.46 + 0.1 * t),
+            c.gamma_multiply(0.25 * (1.0 - t)),
+        );
+    }
+    let outline = |inset: f32| -> Vec<Pos2> {
+        let (top, bottom, half) = (0.06 + inset, 0.95 - inset * 1.4, 0.40 - inset);
+        let mid = 0.47;
+        let mut pts = vec![at(0.5 - half, top), at(0.5 + half, top)];
+        let n = 16;
+        let side = |i: usize| {
+            let v = mid + (bottom - mid) * i as f32 / n as f32;
+            let t = (v - mid) / (bottom - mid);
+            (v, half * (1.0 - t * t).max(0.0).sqrt())
+        };
+        for i in 0..=n {
+            let (v, hw) = side(i);
+            pts.push(at(0.5 + hw, v));
+        }
+        for i in (0..n).rev() {
+            let (v, hw) = side(i);
+            pts.push(at(0.5 - hw, v));
+        }
+        pts
+    };
+    painter.add(Shape::convex_polygon(outline(0.0), c, Stroke::NONE));
+    let face = c.lerp_to_gamma(Color32::WHITE, 0.14);
+    painter.add(Shape::convex_polygon(outline(0.05), face, Stroke::NONE));
+    let w = Stroke::new(size * 0.08, Color32::WHITE);
+    match b {
+        Badge::Protected => {
+            painter.add(Shape::line(
+                vec![at(0.32, 0.47), at(0.45, 0.60), at(0.68, 0.35)],
+                w,
+            ));
+        }
+        Badge::Attention => {
+            painter.line_segment([at(0.5, 0.27), at(0.5, 0.52)], w);
+            painter.circle_filled(at(0.5, 0.66), size * 0.05, Color32::WHITE);
+        }
+        Badge::NotRunning => {
+            painter.line_segment([at(0.37, 0.33), at(0.63, 0.59)], w);
+            painter.line_segment([at(0.63, 0.33), at(0.37, 0.59)], w);
+        }
+        Badge::NotInstalled => {
+            painter.line_segment([at(0.35, 0.46), at(0.65, 0.46)], w);
+        }
+    }
+}
+
+// ---- the window ----
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+}
+
+impl App {
+    /// select opens an alert's details (`--snapshot --select=N`).
+    pub fn select(&mut self, id: Option<String>) {
+        self.selected = id;
+    }
+
+    /// draw is one frame of the whole window.
+    pub fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         // Closing the window keeps ABA's icon in the tray; Quit is in its menu.
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -118,494 +441,792 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
         self.frames += 1;
-        if !self.shared.hidden.load(Ordering::SeqCst) {
-            // The tray thread refreshes every 2 s; redraw at that pace, never continuously.
-            ctx.request_repaint_after(Duration::from_secs(2));
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.selected = None;
         }
 
         let d = self.shared.data.lock().unwrap().clone();
         let now = Local::now();
         let (b, why) = app::badge(&d, now);
-        let shield = self.shield(&ctx, b);
+        let hidden = self.shared.hidden.load(Ordering::SeqCst);
+        let pulsing = d.at.is_some() && matches!(b, Badge::Attention | Badge::NotRunning);
+        if !hidden {
+            // Redraw with each 2 s refresh, never continuously; only the
+            // attention pulse animates, and only while the window is open.
+            ctx.request_repaint_after(if pulsing {
+                Duration::from_millis(50)
+            } else {
+                Duration::from_secs(2)
+            });
+        }
+        let p = Pal::of(ui);
 
-        egui::Panel::top("header")
-            .frame(Frame::new().fill(CARD_BG).inner_margin(Margin::same(18)))
-            .show(ui, |ui| header(ui, &d, b, &why, &shield, now));
-
-        egui::Panel::bottom("actions")
+        egui::Panel::bottom("statusbar")
             .frame(
                 Frame::new()
-                    .fill(BG)
-                    .inner_margin(Margin::symmetric(18, 12)),
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .inner_margin(Margin::symmetric(24, 8)),
             )
-            .show(ui, |ui| self.actions(ui, &d, b));
+            .show(ui, |ui| self.status_bar(ui, &d, b));
 
         let selected = self
             .selected
             .as_ref()
-            .and_then(|id| d.alerts.iter().find(|a| &a.id == id));
+            .and_then(|id| d.alerts.iter().find(|a| &a.id == id))
+            .cloned();
         if let Some(a) = selected {
-            let a = a.clone();
             egui::Panel::right("detail")
                 .resizable(true)
-                .default_size(380.0)
-                .min_size(300.0)
-                .frame(Frame::new().fill(CARD_BG).inner_margin(Margin::same(16)))
-                .show(ui, |ui| self.detail(ui, &a));
+                .default_size(400.0)
+                .min_size(340.0)
+                .max_size(560.0)
+                .frame(
+                    Frame::new()
+                        .fill(p.surface)
+                        .stroke(Stroke::new(1.0, p.border))
+                        .inner_margin(Margin::same(24)),
+                )
+                .show(ui, |ui| self.detail(ui, &a, now));
         }
 
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(BG).inner_margin(Margin::same(18)))
+            .frame(Frame::new().fill(p.bg).inner_margin(Margin::same(24)))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| self.body(ui, &d, b));
+                    .show(ui, |ui| {
+                        let t = ctx.input(|i| i.time) as f32;
+                        let pulse = pulsing.then(|| (t % 1.6) / 1.6);
+                        self.hero(ui, &d, b, &why, now, pulse);
+                        ui.add_space(16.0);
+                        if d.at.is_none() {
+                            return;
+                        }
+                        if b == Badge::NotInstalled && d.state.is_none() {
+                            not_installed(ui);
+                            return;
+                        }
+                        tiles(ui, &d);
+                        ui.add_space(16.0);
+                        let w = ui.available_width();
+                        if w >= 820.0 {
+                            let left = (w - 16.0) * 0.38;
+                            ui.horizontal_top(|ui| {
+                                ui.spacing_mut().item_spacing.x = 16.0;
+                                ui.allocate_ui_with_layout(
+                                    vec2(left, 0.0),
+                                    Layout::top_down(egui::Align::Min),
+                                    |ui| health(ui, &d),
+                                );
+                                ui.allocate_ui_with_layout(
+                                    vec2(ui.available_width(), 0.0),
+                                    Layout::top_down(egui::Align::Min),
+                                    |ui| self.alerts(ui, &d, now),
+                                );
+                            });
+                        } else {
+                            self.alerts(ui, &d, now);
+                            ui.add_space(16.0);
+                            health(ui, &d);
+                        }
+                    });
             });
-    }
-}
-
-fn header(
-    ui: &mut Ui,
-    d: &StatusData,
-    b: Badge,
-    why: &str,
-    shield: &TextureHandle,
-    now: DateTime<Local>,
-) {
-    let st = d.state.as_ref();
-    ui.horizontal(|ui| {
-        ui.image((shield.id(), Vec2::splat(64.0)));
-        ui.add_space(8.0);
-        ui.vertical(|ui| {
-            ui.label(RichText::new("A Better Antivirus").color(DIM));
-            ui.label(
-                RichText::new(if d.at.is_none() {
-                    "Checking…"
-                } else {
-                    b.label()
-                })
-                .size(30.0)
-                .strong()
-                .color(rgb(b.rgb())),
-            );
-            if d.at.is_none() {
-                return;
-            }
-            ui.label(why);
-            let ver = st
-                .map(|s| s.service_version.as_str())
-                .filter(|v| !v.is_empty())
-                .unwrap_or("version unknown");
-            let hb = st
-                .and_then(|s| s.heartbeat)
-                .map_or("never".into(), |t| app::ago(t, now));
-            ui.label(
-                RichText::new(format!(
-                    "Service {}  ·  {ver}  ·  last check {hb}",
-                    d.service.as_str()
-                ))
-                .color(DIM)
-                .small(),
-            );
-        });
-    });
-}
-
-/// card draws a titled box filling its column.
-fn card(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    Frame::new()
-        .fill(CARD_BG)
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(14))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.set_min_height(170.0);
-            ui.label(RichText::new(title).heading().strong());
-            ui.add_space(4.0);
-            add(ui);
-        });
-}
-
-/// dot: a small filled circle (the default fonts have no check marks).
-fn dot(ui: &mut Ui, c: Color32) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-    ui.painter().circle_filled(r.center(), 5.0, c);
-}
-
-fn check(ui: &mut Ui, ok: bool, text: &str) {
-    ui.horizontal_wrapped(|ui| {
-        dot(
-            ui,
-            rgb(if ok {
-                Badge::Protected
-            } else {
-                Badge::NotRunning
-            }
-            .rgb()),
-        );
-        ui.label(text);
-    });
-}
-
-fn kv(ui: &mut Ui, k: &str, v: RichText) {
-    ui.label(RichText::new(k).color(DIM));
-    ui.label(v);
-    ui.end_row();
-}
-
-fn plural(n: usize, one: &str, many: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {many}")
     }
 }
 
 impl App {
-    fn body(&mut self, ui: &mut Ui, d: &StatusData, b: Badge) {
-        if d.at.is_none() {
-            ui.label(RichText::new("Reading ABA's status…").color(DIM));
-            return;
-        }
-        if b == Badge::NotInstalled && d.state.is_none() {
-            card(ui, "ABA isn't installed", |ui| {
-                ui.label("A Better Antivirus plants baits that only a stealer would open, and stops whatever opens them.");
-                ui.add_space(8.0);
-                if ui.button("Install A Better Antivirus…").clicked() {
+    fn hero(
+        &mut self,
+        ui: &mut Ui,
+        d: &StatusData,
+        b: Badge,
+        why: &str,
+        now: DateTime<Local>,
+        pulse: Option<f32>,
+    ) {
+        let p = Pal::of(ui);
+        let c = p.badge(b);
+        let loading = d.at.is_none();
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 20.0;
+                paint_shield(ui, 84.0, if loading { p.dim } else { c }, b, pulse);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(
+                        RichText::new("A BETTER ANTIVIRUS")
+                            .font(semibold(11.5))
+                            .color(p.dim)
+                            .extra_letter_spacing(1.2),
+                    );
+                    let title = if loading {
+                        "Checking…"
+                    } else if b == Badge::Protected {
+                        "You're protected"
+                    } else {
+                        b.label()
+                    };
+                    ui.label(
+                        RichText::new(title)
+                            .font(semibold(28.0))
+                            .color(if loading { p.text } else { c }),
+                    );
+                    if loading {
+                        ui.label(RichText::new("Reading ABA's status…").color(p.dim));
+                        return;
+                    }
+                    ui.label(RichText::new(why).size(15.0));
+                    ui.add_space(2.0);
+                    let st = d.state.as_ref();
+                    let ver = st
+                        .map(|s| s.service_version.as_str())
+                        .filter(|v| !v.is_empty())
+                        .unwrap_or("version unknown");
+                    let hb = st
+                        .and_then(|s| s.heartbeat)
+                        .map_or("never".into(), |t| app::ago(t, now));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        for (ico, text, tip) in [
+                            (
+                                I_CLOCK,
+                                format!("Checked {hb}"),
+                                "When the service last checked in",
+                            ),
+                            (
+                                I_APP,
+                                format!("Service {}", d.service.as_str()),
+                                "ABA's background service (File Access Monitor)",
+                            ),
+                            (I_INFO, ver.to_string(), "The version of ABA that's running"),
+                        ] {
+                            ui.label(icon(ico, 12.0, p.dim)).on_hover_text(tip);
+                            ui.label(RichText::new(text).small().color(p.dim))
+                                .on_hover_text(tip);
+                            ui.add_space(8.0);
+                        }
+                    });
+                });
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if loading {
+                        return;
+                    }
+                    self.hero_buttons(ui, b);
+                });
+            });
+        });
+    }
+
+    fn hero_buttons(&mut self, ui: &mut Ui, b: Badge) {
+        match b {
+            Badge::NotInstalled | Badge::NotRunning => {
+                let (label, tip) = if b == Badge::NotInstalled {
+                    ("Install", "Set up ABA on this PC (asks for administrator rights)")
+                } else {
+                    ("Repair", "Run ABA's setup again (asks for administrator rights)")
+                };
+                if button(ui, I_ADMIN, label, true, tip).clicked() {
                     let r = self.shared.run_aba(&["install"], true);
                     self.act(r, None);
                 }
-            });
-            return;
+            }
+            _ => {
+                if button(
+                    ui,
+                    I_REFRESH,
+                    "Check now",
+                    true,
+                    "Ask ABA to check its baits right away",
+                )
+                .clicked()
+                {
+                    let r = self.shared.check_now(false);
+                    self.act(r, Some(CHECK_AS_ADMIN));
+                }
+            }
         }
-        let st = d.state.as_ref();
-        let (healthy, total) = app::bait_counts(st);
-        ui.columns(2, |cols| {
-            card(&mut cols[0], "Protection", |ui| {
-                check(
-                    ui,
-                    d.service == svcctl::State::Running,
-                    &format!("Service {}", d.service.as_str()),
-                );
-                check(
-                    ui,
-                    total > 0 && healthy == total,
-                    &format!("{healthy} of {total} baits healthy"),
-                );
-                for h in st.map(|s| s.health.as_slice()).unwrap_or_default() {
-                    if h.name == "Baits" {
-                        continue;
-                    }
-                    let t = if h.detail.is_empty() {
-                        h.name.clone()
-                    } else {
-                        format!("{}: {}", h.name, h.detail)
-                    };
-                    check(ui, h.ok, &t);
-                }
-            });
-            card(&mut cols[1], "Response", |ui| {
-                let warn = rgb(Badge::Attention.rgb());
-                let bad = rgb(Badge::NotRunning.rgb());
-                let good = rgb(Badge::Protected.rgb());
-                let frozen = st.map_or(0, |s| s.frozen.len());
-                let blocked = st.map_or(0, |s| s.blocked.len());
-                egui::Grid::new("response")
-                    .num_columns(2)
-                    .spacing([24.0, 6.0])
-                    .show(ui, |ui| {
-                        kv(
-                            ui,
-                            "Frozen",
-                            if frozen > 0 {
-                                RichText::new(plural(frozen, "process", "processes")).color(warn)
-                            } else {
-                                RichText::new("nothing").color(DIM)
-                            },
-                        );
-                        kv(
-                            ui,
-                            "Blocked",
-                            if blocked > 0 {
-                                RichText::new(plural(blocked, "program", "programs")).color(warn)
-                            } else {
-                                RichText::new("nothing").color(DIM)
-                            },
-                        );
-                        match st.and_then(|s| s.isolation.as_ref()) {
-                            Some(iso) => kv(
-                                ui,
-                                "Network",
-                                RichText::new(format!(
-                                    "isolated since {}",
-                                    iso.since.map_or("?".into(), |t| t
-                                        .format("%b %-d %H:%M")
-                                        .to_string())
-                                ))
-                                .color(bad)
-                                .strong(),
-                            ),
-                            None => kv(ui, "Network", RichText::new("online").color(good)),
-                        }
-                        let cfg_auto = d.cfg.as_ref().is_some_and(|c| c.auto_update);
-                        let updated = st
-                            .and_then(|s| s.update.as_ref())
-                            .and_then(|u| u.updated_at)
-                            .filter(|t| Local::now() - *t < chrono::Duration::days(7));
-                        kv(
-                            ui,
-                            "Auto-update",
-                            match (cfg_auto, updated) {
-                                (true, Some(t)) => RichText::new(format!(
-                                    "on · updated {}",
-                                    app::ago(t, Local::now())
-                                )),
-                                (true, None) => RichText::new("on").color(good),
-                                _ => RichText::new("off").color(DIM),
-                            },
-                        );
-                    });
-                if frozen + blocked > 0 || st.is_some_and(|s| s.isolation.is_some()) {
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(
-                            "Undo everything when it's safe: aba release (as administrator).",
-                        )
-                        .color(DIM)
-                        .small(),
-                    );
-                }
-            });
-        });
+        if button(
+            ui,
+            I_DOC,
+            "Reports",
+            false,
+            "Every program ABA caught, in your web browser",
+        )
+        .clicked()
+        {
+            let r = self.shared.run_aba(&["reports"], false);
+            self.act(r, None);
+        }
+    }
 
-        ui.add_space(16.0);
-        ui.label(RichText::new("Recent alerts").heading().strong());
-        ui.add_space(4.0);
-        if d.limited {
-            self.limited_alerts(ui, d);
-            return;
-        }
-        if d.alerts.is_empty() {
-            ui.label(RichText::new("Nothing has touched your baits yet.").color(DIM));
-            return;
-        }
-        for a in &d.alerts {
-            self.alert_row(ui, a);
-        }
+    fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
+        let p = Pal::of(ui);
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                card_title(ui, "Recent alerts");
+                if !d.limited && !d.alerts.is_empty() {
+                    chip(ui, &d.alerts.len().to_string(), p.dim);
+                }
+            });
+            ui.add_space(4.0);
+            if d.limited {
+                self.limited_alerts(ui, d);
+            } else if d.alerts.is_empty() {
+                empty(
+                    ui,
+                    I_CHECK,
+                    p.good,
+                    "No alerts — all quiet",
+                    "Nothing has touched your baits.",
+                );
+            } else {
+                for a in &d.alerts {
+                    self.alert_row(ui, a, now);
+                }
+                ui.label(
+                    RichText::new("Select an alert to see what happened and what ABA did.")
+                        .small()
+                        .color(p.dim),
+                );
+            }
+        });
     }
 
     fn limited_alerts(&mut self, ui: &mut Ui, d: &StatusData) {
-        card(ui, "Shown to administrators only", |ui| {
-            ui.set_min_height(0.0);
-            let warn = rgb(Badge::Attention.rgb());
-            if d.alert_count == 0 {
-                ui.label(RichText::new("Nothing has touched your baits yet.").color(DIM));
-            } else if d.open_count > 0 {
-                ui.label(
-                    RichText::new(format!(
-                        "{} waiting for your answer ({} in total).",
-                        plural(d.open_count, "alert is", "alerts are"),
-                        d.alert_count
-                    ))
-                    .color(warn)
-                    .strong(),
-                );
-            } else {
-                ui.label(format!(
-                    "{} in the history, all answered.",
-                    plural(d.alert_count, "alert", "alerts")
-                ));
-            }
-            ui.label(
-                RichText::new(
-                    "What touched which bait is only shown to administrators: a stealer running as you could read it too.",
-                )
-                .color(DIM)
-                .small(),
+        let p = Pal::of(ui);
+        if d.alert_count == 0 {
+            empty(
+                ui,
+                I_CHECK,
+                p.good,
+                "No alerts — all quiet",
+                "Nothing has touched your baits.",
             );
-            ui.add_space(6.0);
-            if ui.button("See details (administrator)").clicked() {
-                let r = self.shared.run_aba(&["alerts"], true);
-                self.act(r, None);
-            }
-        });
-    }
-
-    fn alert_row(&mut self, ui: &mut Ui, a: &Alert) {
-        let selected = self.selected.as_deref() == Some(a.id.as_str());
-        let id = ui.make_persistent_id(&a.id);
-        let hovered = ui.ctx().read_response(id).is_some_and(|r| r.hovered());
-        let fill = if selected {
-            ROW_SELECTED
-        } else if hovered {
-            ROW_HOVER
         } else {
-            CARD_BG
-        };
-        let inner = Frame::new()
-            .fill(fill)
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let c = rgb(app::tier_rgb(&a.tier));
-                    dot(ui, c);
-                    ui.add_sized(
-                        [86.0, 18.0],
-                        egui::Label::new(RichText::new(app::tier_word(&a.tier)).color(c).strong()),
+            ui.horizontal(|ui| {
+                round_icon(
+                    ui,
+                    I_LOCK,
+                    if d.open_count > 0 { p.warn } else { p.dim },
+                    44.0,
+                );
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(
+                        RichText::new(plural(d.alert_count, "alert", "alerts"))
+                            .font(semibold(20.0)),
                     );
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(&a.title).strong());
-                        let what = a.baits.first().map_or(String::new(), |h| {
-                            if a.baits.len() > 1 {
-                                format!("{} +{} more", h.name, a.baits.len() - 1)
-                            } else {
-                                h.name.clone()
-                            }
-                        });
+                    if d.open_count > 0 {
                         ui.label(
-                            RichText::new(format!("{} · {what}", a.exe_name()))
-                                .color(DIM)
-                                .small(),
+                            RichText::new(format!(
+                                "{} waiting for your answer",
+                                plural(d.open_count, "is", "are")
+                            ))
+                            .color(p.warn),
                         );
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let when = a
-                            .time
-                            .map_or(String::new(), |t| t.format("%b %-d %H:%M").to_string());
-                        ui.label(RichText::new(when).color(DIM));
-                        let (s, c) = match a.status.as_str() {
-                            "resolved" => ("resolved", rgb(Badge::Protected.rgb())),
-                            alerts::STATUS_NOTED => ("noted", DIM),
-                            _ => ("open", rgb(Badge::Attention.rgb())),
-                        };
-                        ui.label(RichText::new(s).color(c).small());
-                    });
+                    } else {
+                        ui.label(RichText::new("all answered").color(p.dim));
+                    }
                 });
             });
-        let r = ui.interact(inner.response.rect, id, Sense::click());
-        if r.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(icon(I_INFO, 13.0, p.dim));
+            ui.label(
+                RichText::new(
+                    "Which program touched which bait is shown to administrators only: a stealer running as you could read it too.",
+                )
+                .color(p.dim),
+            );
+        });
+        ui.add_space(4.0);
+        if button(
+            ui,
+            I_ADMIN,
+            "See details (administrator)",
+            false,
+            "Opens `aba alerts` in an administrator window",
+        )
+        .clicked()
+        {
+            let r = self.shared.run_aba(&["alerts"], true);
+            self.act(r, None);
+        }
+    }
+
+    fn alert_row(&mut self, ui: &mut Ui, a: &Alert, now: DateTime<Local>) {
+        let p = Pal::of(ui);
+        let is_sel = self.selected.as_deref() == Some(a.id.as_str());
+        let id = ui.make_persistent_id(&a.id);
+        let hovered = ui.ctx().read_response(id).is_some_and(|r| r.hovered());
+        let fill = if is_sel {
+            p.selected
+        } else if hovered {
+            p.hover
+        } else {
+            p.surface
+        };
+        let tc = p.tier(&a.tier);
+        let time = a.time.map(|t| app::ago(t, now)).unwrap_or_default();
+        let inner = Frame::new()
+            .fill(fill)
+            .stroke(Stroke::new(1.0, if is_sel { p.accent } else { p.border }))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin {
+                left: 18,
+                right: 14,
+                top: 10,
+                bottom: 10,
+            })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 6.0;
+                let tw = ui
+                    .painter()
+                    .layout_no_wrap(time.clone(), FontId::proportional(12.5), p.dim)
+                    .size()
+                    .x;
+                ui.horizontal(|ui| {
+                    let title_w = (ui.available_width() - tw - 16.0).max(40.0);
+                    ui.allocate_ui_with_layout(
+                        vec2(title_w, 22.0),
+                        Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(RichText::new(&a.title).font(semibold(15.0)))
+                                    .truncate()
+                                    .selectable(false),
+                            );
+                        },
+                    );
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(RichText::new(&time).size(12.5).color(p.dim))
+                                .selectable(false),
+                        );
+                    });
+                });
+                ui.horizontal(|ui| {
+                    chip(ui, app::tier_word(&a.tier), tc);
+                    let (s, c) = match a.status.as_str() {
+                        "resolved" => ("Resolved", p.good),
+                        alerts::STATUS_NOTED => ("Noted", p.dim),
+                        _ => ("Open", p.warn),
+                    };
+                    chip(ui, s, c);
+                    let what = a.baits.first().map_or(String::new(), |h| {
+                        if a.baits.len() > 1 {
+                            format!("{} +{} more", h.name, a.baits.len() - 1)
+                        } else {
+                            h.name.clone()
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!("{}  ·  {what}", a.exe_name())).color(p.dim),
+                        )
+                        .truncate()
+                        .selectable(false),
+                    );
+                });
+            });
+        let rect = inner.response.rect;
+        // The tier's colour along the left edge.
+        ui.painter().rect_filled(
+            Rect::from_min_size(rect.min + vec2(6.0, 10.0), vec2(3.0, rect.height() - 20.0)),
+            CornerRadius::same(2),
+            tc,
+        );
+        let r = ui
+            .interact(rect, id, Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let r = match a.time {
+            Some(t) => r.on_hover_text(t.format("%A %-d %B %Y, %H:%M:%S").to_string()),
+            None => r,
+        };
+        focus_ring(ui, &r, 8);
         if r.clicked() {
-            self.selected = if selected { None } else { Some(a.id.clone()) };
+            self.selected = if is_sel { None } else { Some(a.id.clone()) };
             // The detail panel is laid out before the list: draw again now.
             ui.ctx().request_repaint();
         }
-        ui.add_space(4.0);
     }
 
-    fn detail(&mut self, ui: &mut Ui, a: &Alert) {
-        let c = rgb(app::tier_rgb(&a.tier));
+    fn detail(&mut self, ui: &mut Ui, a: &Alert, now: DateTime<Local>) {
+        let p = Pal::of(ui);
+        let tc = p.tier(&a.tier);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(app::tier_word(&a.tier)).color(c).strong());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Close").clicked() {
+            chip(ui, app::tier_word(&a.tier), tc);
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                let r = ui
+                    .add(egui::Button::new(icon(I_CROSS, 12.0, p.dim)).frame(false))
+                    .on_hover_text("Close (Esc)");
+                focus_ring(ui, &r, 4);
+                if r.clicked() {
                     self.selected = None;
                 }
             });
         });
-        ui.label(RichText::new(&a.title).heading().strong());
+        ui.add_space(4.0);
+        ui.label(RichText::new(&a.title).font(semibold(20.0)));
         let when = a.time.map_or(String::new(), |t| {
-            t.format("%a %b %-d %Y, %H:%M:%S").to_string()
+            format!("{} ({})", t.format("%a %-d %b %Y, %H:%M"), app::ago(t, now))
         });
-        ui.label(RichText::new(format!("{when}  ·  alert {}", alerts::short_id(&a.id))).color(DIM));
-        ui.add_space(6.0);
-        if ui.button("Open the full report").clicked() {
+        ui.label(
+            RichText::new(format!("{when}  ·  alert {}", alerts::short_id(&a.id))).color(p.dim),
+        );
+        ui.add_space(8.0);
+        if button(
+            ui,
+            I_DOC,
+            "Open the full report",
+            true,
+            "What it took, where it sent it and what to do, in your browser",
+        )
+        .clicked()
+        {
             let r = self
                 .shared
                 .run_aba(&["report", alerts::short_id(&a.id)], false);
             self.act(r, None);
         }
-        ui.add_space(6.0);
-        ui.separator();
+        ui.add_space(8.0);
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.label(notify::details(a).trim_end());
-                if !a.verdict.reasons.is_empty() {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new("Why this severity").strong());
-                    for r in &a.verdict.reasons {
-                        ui.label(format!("• {r}"));
-                    }
-                }
-            });
+            .show(ui, |ui| detail_body(ui, a, p, tc));
     }
 
-    fn actions(&mut self, ui: &mut Ui, d: &StatusData, b: Badge) {
+    fn status_bar(&mut self, ui: &mut Ui, d: &StatusData, b: Badge) {
+        let p = Pal::of(ui);
+        let mut retry = None;
         ui.horizontal(|ui| {
-            let running = d.service == svcctl::State::Running;
-            if ui
-                .add_enabled(running, egui::Button::new("Check now"))
-                .on_hover_text("Ask ABA to check its baits right away")
-                .clicked()
-            {
-                let r = self.shared.check_now(false);
-                self.act(r, Some(CHECK_AS_ADMIN));
-            }
-            if ui
-                .button("Open reports")
-                .on_hover_text("Every program ABA caught, in your web browser")
-                .clicked()
-            {
-                let r = self.shared.run_aba(&["reports"], false);
-                self.act(r, None);
-            }
-            match b {
-                Badge::NotInstalled => {
-                    if ui.button("Install…").clicked() {
-                        let r = self.shared.run_aba(&["install"], true);
-                        self.act(r, None);
+            match &self.msg {
+                Some(m) => {
+                    let (ico, c) = if m.ok { (I_INFO, p.dim) } else { (I_WARN, p.warn) };
+                    ui.label(icon(ico, 13.0, c));
+                    ui.label(RichText::new(&m.text).color(if m.ok { p.text } else { c }));
+                    if let Some(args) = m.admin {
+                        let r =
+                            ui.link(format!("Run `aba {}` as administrator", args.join(" ")));
+                        focus_ring(ui, &r, 4);
+                        if r.clicked() {
+                            retry = Some(args);
+                        }
                     }
                 }
-                Badge::NotRunning => {
-                    if ui
-                        .button("Repair…")
-                        .on_hover_text("Runs ABA's setup again, as administrator")
-                        .clicked()
-                    {
-                        let r = self.shared.run_aba(&["install"], true);
+                None => {
+                    let text = if self.shared.demo {
+                        "Demo mode: made-up data. Buttons only say what they would do."
+                    } else if d.limited {
+                        "Showing what any user may see. Details need administrator rights."
+                    } else {
+                        "Updates every 2 seconds."
+                    };
+                    ui.label(icon(I_UPDATE, 12.0, p.dim));
+                    ui.label(RichText::new(text).small().color(p.dim));
+                }
+            }
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                if b != Badge::NotInstalled {
+                    let r = ui
+                        .add(
+                            egui::Button::new(RichText::new("Uninstall…").small().color(p.dim))
+                                .frame(false),
+                        )
+                        .on_hover_text(
+                            "Removes ABA from this PC. It asks before removing anything.",
+                        );
+                    focus_ring(ui, &r, 4);
+                    if r.clicked() {
+                        let r = self.shared.run_aba(&["uninstall"], true);
                         self.act(r, None);
                     }
-                }
-                _ => {}
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if b != Badge::NotInstalled
-                    && ui
-                        .button(RichText::new("Uninstall…").color(DIM))
-                        .on_hover_text("Asks before removing anything")
-                        .clicked()
-                {
-                    let r = self.shared.run_aba(&["uninstall"], true);
-                    self.act(r, None);
                 }
             });
         });
-        if let Some(m) = &self.msg {
-            let mut retry = None;
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                let c = if m.ok {
-                    DIM
-                } else {
-                    rgb(Badge::Attention.rgb())
-                };
-                ui.label(RichText::new(&m.text).color(c));
-                if let Some(args) = m.admin
-                    && ui
-                        .button(format!("Run `aba {}` as administrator", args.join(" ")))
-                        .clicked()
-                {
-                    retry = Some(args);
-                }
-            });
-            if let Some(args) = retry {
-                let r = self.shared.run_aba(args, true);
-                self.act(r, None);
-            }
+        if let Some(args) = retry {
+            let r = self.shared.run_aba(args, true);
+            self.act(r, None);
         }
     }
+}
+
+fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
+    if !a.summary.is_empty() {
+        ui.label(&a.summary);
+    }
+    if a.test {
+        note(ui, I_INFO, p.info, "This was a test run by `aba test`.");
+    }
+    if a.learning {
+        note(ui, I_INFO, p.warn, "Learning mode: nothing was blocked.");
+    }
+    if a.status == alerts::STATUS_NOTED {
+        note(
+            ui,
+            I_INFO,
+            p.dim,
+            "Noted quietly: it looks legitimate, so ABA didn't interrupt you.",
+        );
+    }
+    if let Some(pr) = &a.process {
+        section(ui, "Program");
+        egui::Grid::new("proc")
+            .num_columns(2)
+            .spacing([16.0, 6.0])
+            .show(ui, |ui| {
+                let mut row = |k: &str, v: String| {
+                    ui.label(RichText::new(k).color(p.dim));
+                    ui.add(egui::Label::new(v).wrap());
+                    ui.end_row();
+                };
+                row("Name", format!("{} (pid {})", a.exe_name(), pr.pid));
+                if !pr.image.is_empty() {
+                    row("Path", pr.image.clone());
+                }
+                row("Signature", pr.signature.to_string());
+                if let Some(par) = pr.parents.first()
+                    && !par.exited
+                {
+                    row("Started by", par.image.clone());
+                }
+            });
+    }
+    if !a.baits.is_empty() {
+        section(ui, "Baits touched");
+        for h in &a.baits {
+            ui.horizontal(|ui| {
+                ui.label(icon(I_BAIT, 13.0, tc));
+                ui.label(RichText::new(&h.name).font(semibold(14.5)));
+                ui.label(RichText::new(&h.access).small().color(p.dim));
+            });
+            ui.add(egui::Label::new(RichText::new(&h.path).small().color(p.dim)).wrap());
+        }
+    }
+    if !a.actions.is_empty() {
+        section(ui, "What ABA did");
+        for r in &a.actions {
+            ui.horizontal_wrapped(|ui| {
+                if r.ok {
+                    ui.label(icon(I_CHECK, 13.0, p.good));
+                    ui.label(r.action.done(&r.detail));
+                } else {
+                    ui.label(icon(I_CROSS, 13.0, p.bad));
+                    ui.label(format!("Couldn't {}: {}", r.action.verb(), r.detail));
+                }
+            });
+        }
+        if a.latency_ms > 0 {
+            ui.label(
+                RichText::new(format!("{} ms after it opened the bait", a.latency_ms))
+                    .small()
+                    .color(p.dim),
+            );
+        }
+    }
+    if !a.verdict.reasons.is_empty() {
+        section(ui, "Why this severity");
+        for r in &a.verdict.reasons {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("•").color(tc));
+                ui.label(r);
+            });
+        }
+    }
+}
+
+fn section(ui: &mut Ui, title: &str) {
+    let p = Pal::of(ui);
+    ui.add_space(12.0);
+    ui.label(
+        RichText::new(title.to_uppercase())
+            .font(semibold(11.5))
+            .color(p.dim)
+            .extra_letter_spacing(1.0),
+    );
+    ui.add_space(2.0);
+}
+
+fn note(ui: &mut Ui, ico: &str, c: Color32, text: &str) {
+    ui.add_space(6.0);
+    Frame::new()
+        .fill(c.gamma_multiply(0.12))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(icon(ico, 13.0, c));
+                ui.label(text);
+            });
+        });
+}
+
+fn empty(ui: &mut Ui, ico: &str, c: Color32, title: &str, sub: &str) {
+    let p = Pal::of(ui);
+    ui.vertical_centered(|ui| {
+        ui.add_space(16.0);
+        round_icon(ui, ico, c, 48.0);
+        ui.label(RichText::new(title).font(semibold(16.0)));
+        ui.label(RichText::new(sub).color(p.dim));
+        ui.add_space(16.0);
+    });
+}
+
+fn not_installed(ui: &mut Ui) {
+    let p = Pal::of(ui);
+    card(ui, |ui| {
+        ui.vertical_centered(|ui| {
+            ui.add_space(12.0);
+            round_icon(ui, I_BAIT, p.accent, 56.0);
+            ui.add_space(4.0);
+            ui.label(RichText::new("Set up A Better Antivirus").font(semibold(18.0)));
+            ui.label(
+                RichText::new(
+                    "ABA plants fake passwords and wallets that only a stealer would open, and stops whatever opens them.",
+                )
+                .color(p.dim),
+            );
+            ui.add_space(12.0);
+        });
+    });
+}
+
+/// The four figures under the hero.
+fn tiles(ui: &mut Ui, d: &StatusData) {
+    let p = Pal::of(ui);
+    let st = d.state.as_ref();
+    let (healthy, total) = app::bait_counts(st);
+    let frozen = st.map_or(0, |s| s.frozen.len());
+    let blocked = st.map_or(0, |s| s.blocked.len());
+    let iso = st.and_then(|s| s.isolation.as_ref());
+    let baits_ok = total > 0 && healthy == total;
+    let items: [(&str, Color32, String, String, &str); 4] = [
+        (
+            if baits_ok { I_CHECK } else { I_WARN },
+            if baits_ok { p.good } else { p.warn },
+            format!("{healthy}/{total}"),
+            "Baits healthy".into(),
+            "Fake passwords and wallets ABA watches. Only a stealer opens them.",
+        ),
+        (
+            I_PAUSE,
+            if frozen > 0 { p.warn } else { p.dim },
+            frozen.to_string(),
+            "Processes frozen".into(),
+            "Programs ABA stopped in place after they touched a bait.",
+        ),
+        (
+            I_BLOCK,
+            if blocked > 0 { p.warn } else { p.dim },
+            blocked.to_string(),
+            "Programs blocked".into(),
+            "Programs ABA cut off from the internet.",
+        ),
+        (
+            I_GLOBE,
+            if iso.is_some() { p.bad } else { p.good },
+            if iso.is_some() { "Isolated" } else { "Online" }.into(),
+            match iso.and_then(|i| i.since) {
+                Some(t) => format!("Network · since {}", t.format("%H:%M")),
+                None => "Network".into(),
+            },
+            "Whether ABA has cut this PC off the network during an attack.",
+        ),
+    ];
+    let cols = if ui.available_width() >= 640.0 { 4 } else { 2 };
+    let gap = 16.0;
+    let w = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
+    for row in items.chunks(cols) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (ico, c, value, label, tip) in row {
+                ui.allocate_ui_with_layout(
+                    vec2(w, 0.0),
+                    Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        card(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                round_icon(ui, ico, *c, 40.0);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    ui.label(RichText::new(value).font(semibold(22.0)));
+                                    ui.add(
+                                        egui::Label::new(RichText::new(label).color(p.dim))
+                                            .truncate(),
+                                    );
+                                });
+                            });
+                        })
+                        .response
+                        .on_hover_text(*tip);
+                    },
+                );
+            }
+        });
+        ui.add_space(gap - 8.0);
+    }
+}
+
+/// The health card: each check the service reports, and updates.
+fn health(ui: &mut Ui, d: &StatusData) {
+    let p = Pal::of(ui);
+    card(ui, |ui| {
+        card_title(ui, "Health");
+        ui.add_space(4.0);
+        let running = d.service == svcctl::State::Running;
+        let mut rows: Vec<(bool, String, String)> =
+            vec![(running, "Service".into(), d.service.as_str().into())];
+        for h in d
+            .state
+            .as_ref()
+            .map(|s| s.health.as_slice())
+            .unwrap_or_default()
+        {
+            if h.name != "Baits" {
+                rows.push((h.ok, h.name.clone(), h.detail.clone()));
+            }
+        }
+        for (ok, name, detail) in rows {
+            ui.horizontal(|ui| {
+                ui.label(icon(
+                    if ok { I_CHECK } else { I_CROSS },
+                    14.0,
+                    if ok { p.good } else { p.bad },
+                ));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.label(RichText::new(name).font(semibold(14.5)));
+                    if !detail.is_empty() {
+                        ui.add(
+                            egui::Label::new(RichText::new(detail).small().color(p.dim)).wrap(),
+                        );
+                    }
+                });
+            });
+        }
+        ui.add_space(4.0);
+        ui.separator();
+        let auto = d.cfg.as_ref().is_some_and(|c| c.auto_update);
+        let updated = d
+            .state
+            .as_ref()
+            .and_then(|s| s.update.as_ref())
+            .and_then(|u| u.updated_at)
+            .filter(|t| Local::now() - *t < chrono::Duration::days(7));
+        ui.horizontal(|ui| {
+            ui.label(icon(I_UPDATE, 14.0, if auto { p.good } else { p.dim }));
+            ui.label(RichText::new("Automatic updates").font(semibold(14.5)));
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                let text = match (auto, updated) {
+                    (true, Some(t)) => format!("On · updated {}", app::ago(t, Local::now())),
+                    (true, None) => "On".into(),
+                    _ => "Off".into(),
+                };
+                ui.label(RichText::new(text).color(if auto { p.good } else { p.dim }));
+            });
+        });
+    });
 }
