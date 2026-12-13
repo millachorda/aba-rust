@@ -258,7 +258,7 @@ fn menu(hwnd: HWND) {
     let cmd = unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
         let _ = AppendMenuW(m, MF_STRING, ID_OPEN, w!("Open A Better Antivirus"));
-        let _ = AppendMenuW(m, MF_STRING, ID_CHECK, w!("Check now"));
+        let _ = AppendMenuW(m, MF_STRING, ID_CHECK, w!("Check decoys now"));
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(m, MF_STRING, ID_QUIT, w!("Quit"));
         let mut pt = POINT::default();

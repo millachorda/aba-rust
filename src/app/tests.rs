@@ -6,15 +6,23 @@ use chrono::{Duration, Local};
 use super::*;
 use crate::config::{Isolation, TIER_CRITICAL};
 
+/// The demo with nothing waiting: its open alert answered and the hold gone.
 fn protected() -> StatusData {
-    demo(false, Local::now())
+    let mut d = demo(false, Local::now());
+    d.alerts[0].status = "resolved".into();
+    let st = d.state.as_mut().unwrap();
+    st.frozen.clear();
+    st.blocked.clear();
+    d
 }
+
+const PROTECTED: &str = "decoy files in place. Nothing needs your attention.";
 
 #[test]
 fn badge_follows_the_dashboard_order() {
     let now = Local::now();
     let mut d = protected();
-    assert_eq!(badge(&d, now), (Badge::Protected, "9 baits armed.".into()));
+    assert_eq!(badge(&d, now), (Badge::Protected, format!("9 {PROTECTED}")));
     // A frozen process is a response under way.
     d.state.as_mut().unwrap().frozen = vec![Default::default()];
     assert_eq!(badge(&d, now).0, Badge::Attention);
@@ -42,7 +50,7 @@ fn badge_follows_the_dashboard_order() {
         .get_mut("bait-0")
         .unwrap()
         .status = "retired".into();
-    assert_eq!(badge(&d, now), (Badge::Protected, "8 baits armed.".into()));
+    assert_eq!(badge(&d, now), (Badge::Protected, format!("8 {PROTECTED}")));
 
     d.service = svcctl::State::Stopped;
     assert_eq!(badge(&d, now).0, Badge::NotRunning);
@@ -135,7 +143,7 @@ fn seen_limited_compares_counts() {
     d.alert_count += 1;
     let (title, body) = s.update(&d).unwrap();
     assert_eq!(title, "ABA: new alert");
-    assert!(body.starts_with("Something touched a bait"), "{body}");
+    assert!(body.starts_with("Something opened a decoy"), "{body}");
     d.alert_count += 2;
     assert!(s.update(&d).unwrap().1.starts_with("2 programs"));
     // Switching between limited and full re-primes instead of notifying.
@@ -160,7 +168,10 @@ fn demo_data_is_complete_and_made_up() {
     let l = demo(true, now);
     assert!(l.limited && l.alerts.is_empty());
     assert_eq!((l.alert_count, l.open_count), (3, 1));
-    assert_eq!(badge(&l, now).0, Badge::Protected);
+    // One waits for an answer: it says so even without the details.
+    let (b, why) = badge(&l, now);
+    assert_eq!(b, Badge::Review { critical: false });
+    assert!(why.contains("only an administrator"), "{why}");
 }
 
 #[test]
@@ -194,4 +205,71 @@ fn shield_is_opaque_inside_and_clear_outside() {
     // The tick is white.
     let at = |x: usize, y: usize| &px[(y * 32 + x) * 4..(y * 32 + x) * 4 + 3];
     assert_eq!(at(14, 20), &[255, 255, 255]);
+}
+
+#[test]
+fn a_waiting_alert_outranks_everything_it_caused() {
+    let now = Local::now();
+    let d = demo(false, now);
+    assert_eq!(waiting(&d).0, 1);
+    assert_eq!(
+        badge(&d, now),
+        (
+            Badge::Review { critical: true },
+            "A program tried to steal your saved passwords".to_string()
+        )
+    );
+    assert_eq!(review_title(1), "1 alert needs your decision");
+    assert_eq!(review_title(2), "2 alerts need your decision");
+    let mut d = d;
+    d.alerts[0].tier = TIER_WARN;
+    assert_eq!(badge(&d, now).0, Badge::Review { critical: false });
+    // A test alert never waits.
+    d.alerts[0].test = true;
+    assert_eq!(waiting(&d).0, 0);
+}
+
+#[test]
+fn choices_are_the_popups_answers() {
+    let d = demo(false, Local::now());
+    let a = &d.alerts[0];
+    let c = choices(a);
+    let verbs: Vec<&str> = c.iter().map(|c| c.args[0].as_str()).collect();
+    // Frozen: end it (the recommended one) or it's mine; unsigned, so not
+    // trusted in one click.
+    assert_eq!(verbs, ["kill", "resume"]);
+    assert!(c[0].primary && !c[1].primary);
+    assert_eq!(c[0].args[1], a.id);
+    // Answered alerts ask nothing.
+    assert!(choices(&d.alerts[1]).is_empty());
+    assert!(choices(&d.alerts[2]).is_empty());
+    // Not frozen, nothing done: "it's mine" only.
+    let mut b = a.clone();
+    b.actions.clear();
+    assert_eq!(choices(&b)[0].args[0], "trust");
+    // Isolated: restore the network, for everything.
+    b.actions = vec![ActionResult {
+        action: ACTION_ISOLATE,
+        ok: true,
+        ..Default::default()
+    }];
+    assert_eq!(choices(&b)[0].args, ["release"]);
+    // A browser through a fake profile is never trusted.
+    let mut h = a.clone();
+    h.verdict.host = true;
+    assert!(choices(&h).iter().all(|c| c.args[0] != "trust"));
+}
+
+#[test]
+fn state_words_and_reassurance() {
+    assert_eq!(state_word("open"), "Needs review");
+    assert_eq!(state_word(crate::alerts::STATUS_NOTED), "No action needed");
+    assert_eq!(state_word("resolved"), "Resolved");
+    let d = demo(false, Local::now());
+    let r = reassurance(&d.alerts[0]);
+    assert_eq!(r[0], "It opened a decoy, not your real passwords.");
+    assert!(r[1].contains("No sign"));
+    let mut a = d.alerts[0].clone();
+    a.autopsy.as_mut().unwrap().answer = crate::alerts::ANSWER_READ.into();
+    assert!(reassurance(&a)[1].contains("change the passwords"));
 }

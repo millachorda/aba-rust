@@ -69,7 +69,7 @@ const LIGHT: Pal = Pal {
     accent: Color32::from_rgb(0x0a, 0x64, 0xd6),
     on_accent: Color32::WHITE,
     good: Color32::from_rgb(0x1a, 0x7f, 0x37),
-    warn: Color32::from_rgb(0x9a, 0x67, 0x00),
+    warn: Color32::from_rgb(0x8a, 0x5a, 0x00),
     bad: Color32::from_rgb(0xc9, 0x25, 0x2c),
     info: Color32::from_rgb(0x0a, 0x64, 0xd6),
 };
@@ -81,7 +81,8 @@ impl Pal {
     fn badge(&self, b: Badge) -> Color32 {
         match b {
             Badge::Protected => self.good,
-            Badge::Attention => self.warn,
+            Badge::Review { critical: true } => self.bad,
+            Badge::Review { critical: false } | Badge::Attention => self.warn,
             Badge::NotRunning => self.bad,
             Badge::NotInstalled => self.dim,
         }
@@ -110,7 +111,8 @@ const I_CLOCK: &str = "\u{E823}";
 const I_ADMIN: &str = "\u{E7EF}";
 const I_BAIT: &str = "\u{E8D7}"; // a key: baits are fake secrets
 const I_UPDATE: &str = "\u{E895}";
-const I_APP: &str = "\u{E74C}";
+const I_MORE: &str = "\u{E712}";
+const I_GEAR: &str = "\u{E713}";
 
 fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("semibold".into()))
@@ -417,7 +419,7 @@ fn paint_shield(ui: &mut Ui, size: f32, c: Color32, b: Badge, pulse: Option<f32>
                 w,
             ));
         }
-        Badge::Attention => {
+        Badge::Attention | Badge::Review { .. } => {
             painter.line_segment([at(0.5, 0.27), at(0.5, 0.52)], w);
             painter.circle_filled(at(0.5, 0.66), size * 0.05, Color32::WHITE);
         }
@@ -467,7 +469,8 @@ impl App {
         let now = Local::now();
         let (b, why) = app::badge(&d, now);
         let hidden = self.shared.hidden.load(Ordering::SeqCst);
-        let pulsing = d.at.is_some() && matches!(b, Badge::Attention | Badge::NotRunning);
+        let pulsing = d.at.is_some()
+            && matches!(b, Badge::Attention | Badge::NotRunning | Badge::Review { .. });
         if !hidden {
             // Redraw with each 2 s refresh, never continuously; only the
             // attention pulse animates, and only while the window is open.
@@ -580,20 +583,20 @@ impl App {
                 );
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    if !small {
-                        ui.label(
-                            RichText::new("A BETTER ANTIVIRUS")
-                                .font(semibold(11.5))
-                                .color(p.dim)
-                                .extra_letter_spacing(1.2),
-                        );
-                    }
+                    ui.label(
+                        RichText::new("A BETTER ANTIVIRUS")
+                            .font(semibold(11.5))
+                            .color(p.dim)
+                            .extra_letter_spacing(1.2),
+                    );
                     let title = if loading {
-                        "Checking…"
+                        "Checking…".to_string()
                     } else if b == Badge::Protected {
-                        "You're protected"
+                        "You're protected".to_string()
+                    } else if let Badge::Review { .. } = b {
+                        app::review_title(app::waiting(d).0)
                     } else {
-                        b.label()
+                        b.label().to_string()
                     };
                     let size = if small { 24.0 } else { 28.0 };
                     ui.label(RichText::new(title).font(semibold(size)).color(if loading {
@@ -605,54 +608,55 @@ impl App {
                         ui.label(RichText::new("Reading ABA's status…").color(p.dim));
                         return;
                     }
-                    let why = if b == Badge::Protected {
-                        format!("{why} Nothing needs your attention.")
-                    } else {
-                        why.to_string()
-                    };
                     ui.label(RichText::new(why).size(15.0));
-                    let st = d.state.as_ref();
-                    let ver = st
-                        .map(|s| s.service_version.as_str())
-                        .filter(|v| !v.is_empty())
-                        .unwrap_or("version unknown");
-                    let hb = st
+                    let hb = d
+                        .state
+                        .as_ref()
                         .and_then(|s| s.heartbeat)
                         .map_or("never".into(), |t| app::ago(t, now));
-                    ui.horizontal_wrapped(|ui| {
+                    ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        for (ico, text, tip) in [
-                            (
-                                I_CLOCK,
-                                format!("Checked {hb}"),
-                                "When the service last checked in",
-                            ),
-                            (
-                                I_APP,
-                                format!("Service {}", d.service.as_str()),
-                                "ABA's background service (File Access Monitor)",
-                            ),
-                            (I_INFO, ver.to_string(), "The version of ABA that's running"),
-                        ] {
-                            ui.label(icon(ico, 12.0, p.dim)).on_hover_text(tip);
-                            ui.label(RichText::new(text).small().color(p.dim))
-                                .on_hover_text(tip);
-                            ui.add_space(8.0);
-                        }
+                        let tip = "When ABA last checked in";
+                        ui.label(icon(I_CLOCK, 12.0, p.dim)).on_hover_text(tip);
+                        ui.label(RichText::new(format!("Checked {hb}")).small().color(p.dim))
+                            .on_hover_text(tip);
                     });
                 });
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if loading {
                         return;
                     }
-                    self.hero_buttons(ui, b);
+                    self.hero_buttons(ui, d, b);
                 });
             });
         });
     }
 
-    fn hero_buttons(&mut self, ui: &mut Ui, b: Badge) {
+    fn hero_buttons(&mut self, ui: &mut Ui, d: &StatusData, b: Badge) {
         match b {
+            Badge::Review { .. } => {
+                // Right to left: the primary one first is the rightmost.
+                if d.limited {
+                    if button(
+                        ui,
+                        I_ADMIN,
+                        "See details (administrator)",
+                        true,
+                        "Opens `aba alerts` in an administrator window",
+                    )
+                    .clicked()
+                    {
+                        let r = self.shared.run_aba(&["alerts"], true);
+                        self.act(r, None);
+                    }
+                } else if let (_, Some(a)) = app::waiting(d)
+                    && button(ui, I_WARN, "Review now", true, "Open the alert and decide")
+                        .clicked()
+                {
+                    self.selected = Some(a.id.clone());
+                    ui.ctx().request_repaint();
+                }
+            }
             Badge::NotInstalled | Badge::NotRunning => {
                 let (label, tip) = if b == Badge::NotInstalled {
                     (
@@ -674,9 +678,9 @@ impl App {
                 if button(
                     ui,
                     I_REFRESH,
-                    "Check now",
+                    "Check decoys now",
                     true,
-                    "Ask ABA to check its baits right away",
+                    "Ask ABA to check every decoy file right away",
                 )
                 .clicked()
                 {

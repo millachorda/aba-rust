@@ -10,9 +10,10 @@ use std::collections::HashSet;
 
 use chrono::{DateTime, Duration, Local};
 
-use crate::alerts::{ActionResult, Alert, BaitHit, Process};
+use crate::alerts::{ActionResult, Alert, Autopsy, BaitHit, Process};
 use crate::config::{
-    ACTION_FREEZE, ACTION_KILL, BaitState, Config, HealthItem, State, TIER_CRITICAL, TIER_INFO,
+    ACTION_BLOCK_PROGRAM, ACTION_DISABLE_ADAPTERS, ACTION_FREEZE, ACTION_ISOLATE, ACTION_KILL,
+    BaitState, BlockedProgram, Config, FrozenProcess, HealthItem, State, TIER_CRITICAL, TIER_INFO,
     TIER_WARN, UpdateStatus,
 };
 use crate::ui::StatusData;
@@ -25,6 +26,10 @@ pub use shield::{SHIELD_GREEN, shield_rgba};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Badge {
     Protected,
+    /// An alert waits for the user's answer; critical turns it red.
+    Review {
+        critical: bool,
+    },
     Attention,
     NotRunning,
     NotInstalled,
@@ -34,6 +39,7 @@ impl Badge {
     pub fn label(self) -> &'static str {
         match self {
             Badge::Protected => "Protected",
+            Badge::Review { .. } => "Needs your decision",
             Badge::Attention => "Needs attention",
             Badge::NotRunning => "Not running",
             Badge::NotInstalled => "Not installed",
@@ -44,6 +50,8 @@ impl Badge {
     pub fn rgb(self) -> [u8; 3] {
         match self {
             Badge::Protected => SHIELD_GREEN,
+            Badge::Review { critical: true } => [210, 60, 60],
+            Badge::Review { critical: false } => [222, 150, 30],
             Badge::Attention => [222, 150, 30],
             Badge::NotRunning => [210, 60, 60],
             Badge::NotInstalled => [130, 130, 130],
@@ -87,6 +95,21 @@ pub fn badge(d: &StatusData, now: DateTime<Local>) -> (Badge, String) {
         }
         return (Badge::NotRunning, format!("{e:#}"));
     }
+    // An alert waiting for an answer comes first: the hold it causes (a frozen
+    // program) is that same alert, and the answer is what ends it.
+    let (n, newest) = waiting(d);
+    if n > 0 {
+        let critical = d
+            .alerts
+            .iter()
+            .any(|a| is_waiting(a) && a.tier == TIER_CRITICAL);
+        let why = match newest {
+            Some(a) if n == 1 => a.title.clone(),
+            Some(a) => format!("Newest: {}", a.title),
+            None => "For your safety, only an administrator can see which program did this.".into(),
+        };
+        return (Badge::Review { critical }, why);
+    }
     let st = d.state.as_ref();
     if incident(st) {
         return (
@@ -118,10 +141,172 @@ pub fn badge(d: &StatusData, now: DateTime<Local>) -> (Badge, String) {
     if total == 0 || healthy < total {
         return (
             Badge::Attention,
-            format!("{healthy} of {total} baits healthy: some are missing or changed."),
+            format!("{healthy} of {total} decoys in place: some are missing or changed."),
         );
     }
-    (Badge::Protected, format!("{total} baits armed."))
+    (
+        Badge::Protected,
+        format!("{total} decoy files in place. Nothing needs your attention."),
+    )
+}
+
+/// is_waiting: an alert that still needs the user's answer.
+pub fn is_waiting(a: &Alert) -> bool {
+    a.status == "open" && !a.test
+}
+
+/// waiting is how many alerts need an answer, and the newest of them (None
+/// in limited mode, which only has the count).
+pub fn waiting(d: &StatusData) -> (usize, Option<&Alert>) {
+    if d.limited {
+        return (d.open_count, None);
+    }
+    let w = d.alerts.iter().filter(|a| is_waiting(a));
+    let newest = w.clone().next();
+    (w.count(), newest)
+}
+
+/// review_title: the hero's headline while alerts wait.
+pub fn review_title(n: usize) -> String {
+    if n == 1 {
+        "1 alert needs your decision".into()
+    } else {
+        format!("{n} alerts need your decision")
+    }
+}
+
+/// state_word: an alert's status as the window says it.
+pub fn state_word(status: &str) -> &'static str {
+    match status {
+        "open" => "Needs review",
+        crate::alerts::STATUS_NOTED => "No action needed",
+        _ => "Resolved",
+    }
+}
+
+/// One answer the window offers for an open alert: the elevated `aba`
+/// command it runs, the same one the alert popup (`notify::show_popup`) runs
+/// for that answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub label: &'static str,
+    pub hint: String,
+    pub args: Vec<String>,
+    pub primary: bool,
+}
+
+/// choices are the answers for an alert, in the popup's order; none once
+/// it's answered, for a test, or when there's nothing to decide.
+pub fn choices(a: &Alert) -> Vec<Choice> {
+    if !is_waiting(a) {
+        return vec![];
+    }
+    let c = |label, hint: &str, verb: &str, primary| Choice {
+        label,
+        hint: hint.into(),
+        args: if verb == "release" {
+            vec![verb.into()]
+        } else {
+            vec![verb.into(), a.id.clone()]
+        },
+        primary,
+    };
+    let frozen = a.did(&ACTION_FREEZE) && !a.did(&ACTION_KILL);
+    let isolated = a.did(&ACTION_ISOLATE) || a.did(&ACTION_DISABLE_ADAPTERS);
+    let no_program = a.process.as_ref().is_none_or(|p| p.image.is_empty());
+    if a.verdict.host || a.verdict.keep_running {
+        // A browser going through a fake profile: never "trust it".
+        if frozen {
+            return vec![
+                c(
+                    "End them",
+                    "Recommended. Saves the evidence, then ends the frozen programs.",
+                    "kill",
+                    true,
+                ),
+                c(
+                    "Unfreeze them",
+                    "This time only: nothing gets trusted.",
+                    "resume",
+                    false,
+                ),
+            ];
+        }
+        if a.verdict.keep_running && a.did(&ACTION_BLOCK_PROGRAM) {
+            return vec![c(
+                "Give it its internet back",
+                "Only once you've checked its extensions. Nothing gets trusted.",
+                "resume",
+                false,
+            )];
+        }
+        return vec![];
+    }
+    if frozen {
+        let mine = if crate::trust::one_click(a) {
+            c(
+                "It's mine",
+                "Unfreeze it and trust it for this from now on.",
+                "trust",
+                false,
+            )
+        } else {
+            c("It's mine", "Unfreeze it, this time only.", "resume", false)
+        };
+        return vec![
+            c(
+                "End it",
+                "Recommended. Saves the evidence, then ends it. It stays blocked.",
+                "kill",
+                true,
+            ),
+            mine,
+        ];
+    }
+    if isolated {
+        return vec![c(
+            "Restore the internet",
+            "Only if you're sure the threat is gone.",
+            "release",
+            false,
+        )];
+    }
+    if a.kind == crate::alerts::KIND_DECOY_RETIRED || no_program {
+        return vec![];
+    }
+    let (_, why) = crate::trust::rule(a);
+    let hint = if why.is_empty() {
+        "Trust it for this: no more alerts about it.".to_string()
+    } else {
+        format!("Just this once: {why}.")
+    };
+    vec![c("It's mine", &hint, "trust", false)]
+}
+
+/// reassurance: what the alert means for the real secrets. Every bait is a
+/// decoy; only the autopsy can say the real ones were opened too.
+pub fn reassurance(a: &Alert) -> Vec<String> {
+    let mut v = Vec::new();
+    if !a.baits.is_empty() {
+        v.push(
+            if a.baits.len() == 1 {
+                "It opened a decoy, not your real passwords."
+            } else {
+                "It opened decoys, not your real passwords."
+            }
+            .to_string(),
+        );
+    }
+    match a.autopsy.as_ref().map(|x| x.answer.as_str()) {
+        Some(crate::alerts::ANSWER_READ) => {
+            v.push("It also opened real files: change the passwords the full report lists.".into())
+        }
+        Some(crate::alerts::ANSWER_NO_SIGN) => {
+            v.push("No sign it opened your real ones either.".into())
+        }
+        _ => {}
+    }
+    v
 }
 
 /// ago says how long ago t was, to the second while it's recent ("3 s ago").
@@ -164,7 +349,7 @@ impl Seen {
                 (
                     "ABA: new alert".to_string(),
                     format!(
-                        "{} touched a bait. Open A Better Antivirus to see what.",
+                        "{} opened a decoy. Open A Better Antivirus to see what.",
                         if n == 1 {
                             "Something".to_string()
                         } else {
@@ -213,9 +398,9 @@ pub fn find_aba(app_dir: &str, installed: &str) -> Option<String> {
         .find(|p| !p.is_empty() && std::fs::metadata(p).is_ok_and(|m| m.is_file()))
 }
 
-/// demo is what `aba-app --demo` shows: a protected PC with three alerts, the
-/// critical one frozen and ended (or,
-/// limited, the counts a non-administrator sees). Made up; nothing is read.
+/// demo is what `aba-app --demo` shows: three alerts, the critical one frozen
+/// and waiting for an answer (or, limited, the counts a non-administrator
+/// sees). Made up; nothing is read.
 pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
     let ago_s = |s: i64| Some(now - Duration::seconds(s));
     let mut st = State {
@@ -278,7 +463,7 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
             kind: crate::alerts::KIND_READ.into(),
             tier: tier.clone(),
             title: title.into(),
-            summary: format!("{exe} opened {bait}, a bait no program of yours uses."),
+            summary: format!("{exe} opened {bait}, a decoy no program of yours uses."),
             status: "open".into(),
             baits: vec![BaitHit {
                 name: bait.into(),
@@ -299,7 +484,7 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
         "a1b2c3",
         4,
         &TIER_CRITICAL,
-        "Unsigned program read your saved passwords",
+        "A program tried to steal your saved passwords",
         "free-game-setup.exe",
         "Chrome Login Data",
     );
@@ -310,11 +495,30 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
             ..Default::default()
         },
         ActionResult {
-            action: ACTION_KILL,
+            action: ACTION_BLOCK_PROGRAM,
             ok: true,
             ..Default::default()
         },
     ];
+    a.autopsy = Some(Autopsy {
+        answer: crate::alerts::ANSWER_NO_SIGN.into(),
+        ..Default::default()
+    });
+    st.frozen = vec![FrozenProcess {
+        pid: a.process.as_ref().map_or(0, |p| p.pid),
+        image: a
+            .process
+            .as_ref()
+            .map_or_else(String::new, |p| p.image.clone()),
+        alert_id: a.id.clone(),
+        since: a.time,
+        ..Default::default()
+    }];
+    st.blocked = vec![BlockedProgram {
+        path: st.frozen[0].image.clone(),
+        alert_id: a.id.clone(),
+        since: a.time,
+    }];
     a.verdict.reasons = vec![
         "Not signed by anyone, and started from your Downloads folder.".into(),
         "Read a browser's saved passwords, which only that browser does.".into(),
@@ -324,7 +528,7 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
         "d4e5f6",
         180,
         &TIER_WARN,
-        "A script host opened a wallet bait",
+        "A script host opened a wallet decoy",
         "wscript.exe",
         "Exodus wallet",
     );
@@ -334,7 +538,7 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
         "0a9b8c",
         60 * 26,
         &TIER_INFO,
-        "Windows Search indexed a bait",
+        "Windows Search indexed a decoy",
         "SearchProtocolHost.exe",
         "passwords.txt",
     );
