@@ -282,6 +282,13 @@ fn state_words_and_reassurance() {
     x.note = String::new();
     assert_eq!(outcome(&x), "Resolved");
     let d = demo(false, Local::now());
+    let words: Vec<_> = d.alerts.iter().map(decoy_outcome).collect();
+    assert_eq!(
+        words,
+        ["waiting for you", "allowed once", "Windows, harmless"]
+    );
+    assert_eq!(decoy_outcome(&x), "resolved");
+    let d = demo(false, Local::now());
     let r = reassurance(&d.alerts[0]);
     assert!(r[0].0 && r[0].1.contains("decoy, not your real passwords"));
     assert!(r[1].0 && r[1].1.contains("No sign"));

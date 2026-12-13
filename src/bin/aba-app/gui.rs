@@ -443,8 +443,19 @@ fn card_head(ui: &mut Ui, ico: &str, text: &str) {
     let sp = ui.spacing().item_spacing.x;
     ui.spacing_mut().item_spacing.x = HEAD_GAP;
     ui.label(icon(ico, 15.0, Pal::of(ui).dim));
-    ui.spacing_mut().item_spacing.x = sp;
+    // No spacing after the title: what follows sets its own (BADGE_GAP).
+    ui.spacing_mut().item_spacing.x = 0.0;
     ui.label(RichText::new(text).font(semibold(16.0)));
+    ui.spacing_mut().item_spacing.x = sp;
+}
+
+/// The space between a card's title and its count badge, in every layout.
+const BADGE_GAP: f32 = 10.0;
+
+/// count_badge: a card title's grey count, BADGE_GAP after the title.
+fn count_badge(ui: &mut Ui, n: usize) {
+    ui.add_space(BADGE_GAP);
+    chip(ui, &n.to_string(), Pal::of(ui).dim);
 }
 
 /// round_icon: an icon in a tinted circle.
@@ -601,6 +612,9 @@ impl App {
             .as_ref()
             .and_then(|id| d.alerts.iter().find(|a| &a.id == id))
             .cloned();
+        // A short window: less margin above and below, so it all still fits.
+        let short = ui.available_height() < 640.0 + 48.0;
+        let top: i8 = if short { 16 } else { 24 };
         if let Some(a) = selected {
             egui::Panel::right("detail")
                 .resizable(true)
@@ -610,7 +624,8 @@ impl App {
                 .frame(Frame::new().fill(p.surface).inner_margin(Margin {
                     left: 24,
                     right: 24,
-                    top: 36,
+                    // Its first line level with the page's first card.
+                    top,
                     bottom: 24,
                 }))
                 .show(ui, |ui| {
@@ -622,12 +637,10 @@ impl App {
                 });
         }
 
-        // A short window: less margin above and below, so it all still fits.
-        let short = ui.available_height() < 640.0 + 48.0;
         // A wide window: the content stays 1200 wide, centred.
         // shortcut: margins are i8, so past ~1450 wide it widens again; centre an inner ui if that matters.
         let side = ((ui.available_width() - 1200.0) / 2.0).clamp(24.0, 127.0) as i8;
-        let m = Margin::symmetric(side, if short { 16 } else { 24 });
+        let m = Margin::symmetric(side, top);
         egui::CentralPanel::default()
             .frame(Frame::new().fill(p.bg).inner_margin(m))
             .show(ui, |ui| {
@@ -922,7 +935,7 @@ impl App {
                     d.alerts.len()
                 };
                 if n > 0 {
-                    chip(ui, &n.to_string(), p.dim);
+                    count_badge(ui, n);
                 }
             });
             ui.add_space(4.0);
@@ -1140,10 +1153,7 @@ impl App {
         let p = Pal::of(ui);
         let tc = p.tier(&a.tier);
         // The pill, then the 32 px close button put on the pill's centre line.
-        let pill = ui
-            .horizontal(|ui| tier_chip(ui, a))
-            .inner
-            .rect;
+        let pill = ui.horizontal(|ui| tier_chip(ui, a)).inner.rect;
         let at = egui::Rect::from_center_size(
             egui::pos2(ui.max_rect().right() - 16.0, pill.center().y),
             vec2(32.0, 32.0),
@@ -1159,20 +1169,8 @@ impl App {
             self.selected = None;
         }
         ui.add_space(4.0);
-        // Lines of even length: no word left alone on the last one.
-        let font = semibold(20.0);
-        let max = ui.available_width();
-        let one = ui
-            .painter()
-            .layout_no_wrap(a.title.clone(), font.clone(), p.text)
-            .size()
-            .x;
-        let lines = (one / max).ceil().max(1.0);
-        let w = (one / lines + 24.0).min(max);
-        ui.allocate_ui_with_layout(vec2(w, 0.0), Layout::top_down(egui::Align::Min), |ui| {
-            ui.set_max_width(w);
-            ui.add(egui::Label::new(RichText::new(&a.title).font(font)).wrap());
-        });
+        // The title, as wide as the panel (it's under the close button).
+        ui.add(egui::Label::new(RichText::new(&a.title).font(semibold(20.0))).wrap());
         let when = a.time.map_or(String::new(), |t| {
             format!("{} ({})", t.format("%a %-d %b %Y, %H:%M"), app::ago(t, now))
         });
@@ -1207,8 +1205,10 @@ impl App {
         }
         ui.add_space(8.0);
         // A bar that's always there, so "more below" never hides.
+        // Room between the text and the bar, so a long path never touches it.
         ui.spacing_mut().scroll = egui::style::ScrollStyle {
             dormant_handle_opacity: 1.0,
+            bar_inner_margin: 12.0,
             ..egui::style::ScrollStyle::solid()
         };
         let out = egui::ScrollArea::vertical()
@@ -1424,11 +1424,7 @@ fn did(ui: &mut Ui, a: &Alert, p: Pal) {
             } else {
                 format!("{} ms after it opened the decoy", a.latency_ms)
             };
-            ui.label(
-                RichText::new(when)
-                    .small()
-                    .color(p.dim),
-            );
+            ui.label(RichText::new(when).small().color(p.dim));
         }
     }
 }
@@ -1801,13 +1797,22 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
     }
     live.sort_by(|a, b| a.name.cmp(&b.name));
     let named = live.iter().all(|b| !b.name.is_empty());
-    // Decoys a waiting alert opened stand out.
-    let hit: Vec<(&str, Color32)> = d
-        .alerts
-        .iter()
-        .filter(|a| a.status == "open")
-        .flat_map(|a| a.baits.iter().map(|h| (h.name.as_str(), p.tier(&a.tier))))
-        .collect();
+    // Every decoy the listed alerts opened, with what became of it: a waiting
+    // one in its severity's colour, the rest neutral. A decoy opened twice
+    // shows its waiting alert first, else its newest.
+    let mut listed: Vec<&Alert> = d.alerts.iter().collect();
+    listed.sort_by_key(|a| a.status != "open");
+    let mut hit: Vec<(&str, &'static str, Option<Color32>)> = Vec::new();
+    for a in listed {
+        let c = (a.status == "open").then(|| p.tier(&a.tier));
+        for h in &a.baits {
+            if !hit.iter().any(|x| x.0 == h.name) {
+                hit.push((h.name.as_str(), app::decoy_outcome(a), c));
+            }
+        }
+    }
+    // Opened decoys first, so they're never behind "+N more".
+    live.sort_by_key(|b| !hit.iter().any(|h| h.0 == b.name));
     if short {
         let (healthy, total) = app::bait_counts(Some(st));
         let opened = live
@@ -1815,18 +1820,20 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
             .filter(|b| hit.iter().any(|h| h.0 == b.name))
             .count();
         let line = match (healthy == total, opened) {
-            (true, 0) => "All in place".to_string(),
+            (true, 0) => format!("All {total} in place"),
             (true, _) => format!("{total} in place"),
             (false, _) => format!("{healthy} of {total} in place"),
         };
+        // One line, the count said once (no badge beside it).
         ui.horizontal(|ui| {
             card_head(ui, I_BAIT, "Decoys");
-            chip(ui, &total.to_string(), p.dim);
-            ui.add_space(6.0);
+            ui.add_space(BADGE_GAP);
             ui.label(RichText::new(line).color(p.dim));
             if opened > 0 {
                 ui.label(RichText::new("·").color(p.dim));
-                ui.label(RichText::new(format!("{opened} opened")).color(hit[0].1));
+                let c = hit.iter().find_map(|h| h.2).unwrap_or(p.dim);
+                ui.label(RichText::new(format!("{opened} opened")).color(c))
+                    .on_hover_text("Decoys opened in the alerts listed");
             }
         });
         return;
@@ -1852,7 +1859,7 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
         };
         ui.horizontal(|ui| {
             card_head(ui, I_BAIT, "Decoys");
-            chip(ui, &live.len().to_string(), p.dim);
+            count_badge(ui, live.len());
         });
         ui.add(
             egui::Label::new(
@@ -1882,13 +1889,15 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             let mut row = 1;
+            let mut in_row = 0;
             for (i, b) in live.iter().enumerate() {
                 let ok = b.status == "ok";
-                let opened = hit.iter().find(|h| h.0 == b.name).map(|h| h.1);
+                let opened = hit.iter().find(|h| h.0 == b.name);
+                let c = opened.and_then(|h| h.2);
                 let mut job = egui::text::LayoutJob::default();
                 let mut f = egui::TextFormat::simple(
                     icon_font(10.5),
-                    match (ok, opened) {
+                    match (ok, c) {
                         (_, Some(c)) => c,
                         (true, None) => p.dim,
                         (false, None) => p.warn,
@@ -1899,22 +1908,23 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
                 let mut f = egui::TextFormat::simple(FontId::proportional(DECOY_TEXT), p.text);
                 f.valign = egui::Align::Center;
                 job.append(&b.name, 6.0, f.clone());
-                if let Some(c) = opened {
-                    f.color = c;
-                    job.append(" · opened", 0.0, f);
+                if let Some(h) = opened {
+                    f.color = c.unwrap_or(p.dim);
+                    job.append(&format!(" · {}", h.1), 0.0, f);
                 }
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
                 // A chip never breaks: it moves to the next line whole.
                 let left = live.len() - i - 1;
                 let need = galley.size().x
                     + 18.0
-                    + if left > 0 && row == max_rows {
+                    + if left > 0 && row >= max_rows {
                         80.0
                     } else {
                         0.0
                     };
-                if ui.available_size_before_wrap().x < need {
-                    if row == max_rows {
+                if in_row > 0 && ui.available_size_before_wrap().x < need {
+                    // An opened decoy is never hidden: it takes another row.
+                    if row >= max_rows && opened.is_none() {
                         let r = ui
                             .link(
                                 RichText::new(format!("+{} more", live.len() - i))
@@ -1929,9 +1939,11 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
                     }
                     ui.end_row();
                     row += 1;
+                    in_row = 0;
                 }
+                in_row += 1;
                 Frame::new()
-                    .stroke(Stroke::new(1.0, opened.unwrap_or(p.border)))
+                    .stroke(Stroke::new(1.0, c.unwrap_or(p.border)))
                     .corner_radius(CornerRadius::same(6))
                     .inner_margin(Margin::symmetric(8, 3))
                     .show(ui, |ui| {
@@ -1939,9 +1951,9 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
                     })
                     .response
                     .on_hover_text(match (ok, opened) {
-                        (_, Some(_)) => "Opened by the program waiting for your decision",
-                        (true, None) => "In place",
-                        (false, None) => "Missing or changed",
+                        (_, Some(h)) => format!("Opened in a listed alert: {}", h.1),
+                        (true, None) => "In place".to_string(),
+                        (false, None) => "Missing or changed".to_string(),
                     });
             }
         });
@@ -2040,10 +2052,13 @@ fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
             ui.data_mut(|m| m.insert_temp(key, !open));
         }
         // When the service last reported in, under the summary's words.
-        let seen = d.state.as_ref().and_then(|s| s.heartbeat).map_or(
-            "Not checked yet".to_string(),
-            |t| format!("Last checked: {}", app::ago(t, Local::now()).to_lowercase()),
-        );
+        let seen = d
+            .state
+            .as_ref()
+            .and_then(|s| s.heartbeat)
+            .map_or("Not checked yet".to_string(), |t| {
+                format!("Last checked: {}", app::ago(t, Local::now()).to_lowercase())
+            });
         ui.horizontal(|ui| {
             ui.add_space((label_x - ui.cursor().left()).max(0.0));
             ui.label(RichText::new(seen).small().color(p.dim))

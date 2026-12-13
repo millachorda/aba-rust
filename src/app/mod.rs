@@ -208,6 +208,26 @@ pub fn outcome(a: &Alert) -> &'static str {
     }
 }
 
+/// decoy_outcome: what became of a decoy an alert's program opened, in a few
+/// words for the decoy's chip; only what the alert's data says.
+pub fn decoy_outcome(a: &Alert) -> &'static str {
+    let windows = a
+        .process
+        .as_ref()
+        .is_some_and(|p| p.signature.valid && p.signature.signer == "Microsoft Windows");
+    match a.status.as_str() {
+        "open" => "waiting for you",
+        crate::alerts::STATUS_NOTED if windows => "Windows, harmless",
+        crate::alerts::STATUS_NOTED => "harmless",
+        _ => match outcome(a) {
+            "You ended it" => "program ended",
+            "You gave its internet back" | "You let it run once" => "allowed once",
+            "Always trusted" => "program trusted",
+            _ => "resolved",
+        },
+    }
+}
+
 /// state_word: an alert's status as the window says it.
 pub fn state_word(status: &str) -> &'static str {
     match status {
