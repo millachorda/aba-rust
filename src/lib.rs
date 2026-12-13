@@ -11,6 +11,7 @@ pub mod autopsy;
 pub mod baits;
 pub mod canary;
 pub mod classify;
+pub mod cli;
 pub mod clipbait;
 pub mod config;
 pub mod detect;
