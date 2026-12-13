@@ -103,7 +103,7 @@ fn urls_match_repo() {
 
 #[test]
 fn test_untrusted_hosts_refused() {
-    let src = Source::github().unwrap();
+    let src = Source::from_channel("me/aba-rust", "a2V5").unwrap();
     let cancel = AtomicBool::new(false);
     for u in [
         "http://github.com/x",
@@ -139,13 +139,36 @@ fn test_download_refuses_unsigned() {
         ],
         ..Default::default()
     };
-    match download(&cancel, &r, &dir) {
+    let src = Source::from_channel("me/aba-rust", "a2V5").unwrap();
+    match download_from(&src, &cancel, &r, &dir) {
         Err(e) if e.to_string().contains("not signed") => {}
         res => panic!("unsigned release not refused: {res:?}"),
     }
     r.prerelease = true;
     assert!(
-        download(&cancel, &r, &dir).is_err(),
+        download_from(&src, &cancel, &r, &dir).is_err(),
         "pre-release not refused"
     );
+}
+
+/// Port-only: no channel, an empty one, or upstream's repo or key means no
+/// updates, so the Rust build can't be swapped for upstream's Go binary.
+#[test]
+fn channel_refuses_upstream_and_half_set() {
+    assert_eq!(channel_from(None, None), None);
+    assert_eq!(channel_from(Some("me/aba-rust"), None), None);
+    assert_eq!(channel_from(None, Some("a2V5")), None);
+    assert_eq!(channel_from(Some(" "), Some("a2V5")), None);
+    assert_eq!(
+        channel_from(Some("Vulnix0x4/A-Better-Antivirus"), Some("a2V5")),
+        None
+    );
+    assert_eq!(channel_from(Some("me/aba-rust"), Some(PUBLIC_KEY)), None);
+    assert_eq!(
+        channel_from(Some("me/aba-rust"), Some("a2V5")),
+        Some(("me/aba-rust", "a2V5"))
+    );
+    // This build sets neither: nothing updates, and nothing is fetched.
+    assert!(!updatable("v9.9.9"));
+    assert!(latest(&std::sync::atomic::AtomicBool::new(false)).is_err());
 }

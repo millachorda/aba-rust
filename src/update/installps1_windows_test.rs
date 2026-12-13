@@ -1,6 +1,3 @@
-use std::fs;
-use std::process::Command;
-
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use num_bigint::BigUint;
@@ -199,83 +196,5 @@ fn verify_answers_like_go() {
         let msg = B64.decode(&c.msg).unwrap();
         let got = verify_with(&c.key, &msg, c.sig.as_bytes()).is_ok();
         assert_eq!(got, c.want, "{}", c.name);
-    }
-}
-
-/// install.ps1 checks the release's signature with its own ed25519 (Windows
-/// PowerShell has none). This runs that code, taken out of the script, on
-/// signatures made here, and expects the answer Go's crypto/ed25519 gives for
-/// every one of them: good ones, and ones that must be refused.
-#[test]
-#[ignore = "VM only"]
-fn test_install_script_checks_signatures_like_go() {
-    let src = fs::read_to_string(gofs::j(&[env!("CARGO_MANIFEST_DIR"), "install.ps1"])).unwrap();
-    let script = src.replace("\r\n", "\n");
-
-    // The script carries the same release key as the updater.
-    assert!(
-        script.contains(&format!("$releaseKey = '{PUBLIC_KEY}'")),
-        "install.ps1 doesn't carry the release key of update"
-    );
-    let f = script
-        .split_once("# >>> ed25519\n")
-        .and_then(|(_, after)| after.split_once("# <<< ed25519"))
-        .map(|(f, _)| f)
-        .filter(|f| f.contains("function Test-Ed25519"))
-        .expect("install.ps1: no Test-Ed25519 between the ed25519 markers");
-
-    let cases = cases();
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().to_string_lossy().to_string();
-    fs::write(
-        gofs::j(&[&dir, "cases.json"]),
-        serde_json::to_vec(&cases).unwrap(),
-    )
-    .unwrap();
-    let harness = format!(
-        "$ErrorActionPreference = 'Stop'\n{f}
-foreach ($c in (Get-Content -Raw (Join-Path $PSScriptRoot 'cases.json') | ConvertFrom-Json)) {{
-    $r = Test-Ed25519 ([Convert]::FromBase64String($c.Key)) ([Convert]::FromBase64String($c.Msg)) ([Convert]::FromBase64String($c.Sig))
-    if ($r -isnot [bool]) {{ $r = \"not a bool: $r\" }}
-    Write-Output (\"{{0}}|{{1}}\" -f $r, $c.Name)
-}}
-"
-    );
-    let ps1 = gofs::j(&[&dir, "check.ps1"]);
-    fs::write(&ps1, harness).unwrap();
-
-    // Windows PowerShell 5.1 is what `irm | iex` runs in for most people;
-    // PowerShell 7 where it's installed.
-    let mut ran = 0;
-    for shell in ["powershell.exe", "pwsh.exe"] {
-        let Ok(out) = Command::new(shell)
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                &ps1,
-            ])
-            .output()
-        else {
-            continue;
-        };
-        ran += 1;
-        let text = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
-        assert!(
-            out.status.success(),
-            "{shell}: {}\n{text}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let lines: Vec<&str> = text.trim().split('\n').collect();
-        assert_eq!(lines.len(), cases.len(), "{shell}: answers:\n{text}");
-        for (line, c) in lines.iter().zip(&cases) {
-            let want = format!("{}|{}", if c.want { "True" } else { "False" }, c.name);
-            assert_eq!(*line, want, "{shell}");
-        }
-    }
-    if ran == 0 {
-        eprintln!("no PowerShell here");
     }
 }

@@ -98,9 +98,16 @@ struct Source {
 
 impl Source {
     fn github() -> anyhow::Result<Source> {
+        let Some((repo, key)) = channel() else {
+            bail!(NO_CHANNEL);
+        };
+        Self::from_channel(repo, key)
+    }
+
+    fn from_channel(repo: &str, key: &str) -> anyhow::Result<Source> {
         Ok(Source {
-            public_key: PUBLIC_KEY.into(),
-            releases_api: RELEASES_API.into(),
+            public_key: key.into(),
+            releases_api: format!("https://api.github.com/repos/{repo}/releases"),
             trusted_hosts: TRUSTED_HOSTS.iter().map(|h| h.to_string()).collect(),
             agent: crate::httpx::agent(Duration::from_secs(5 * 60))?,
         })
@@ -148,9 +155,34 @@ pub fn newer(current: &str, tag: &str) -> bool {
     }
 }
 
-/// Updatable reports whether this build can update itself at all.
+/// Updatable reports whether this build can update itself at all: a
+/// release version with a release channel of its own (see `channel`).
 pub fn updatable(current: &str) -> bool {
-    parse(current).is_some()
+    channel().is_some() && parse(current).is_some()
+}
+
+/// Why a build of the port doesn't update itself.
+pub const NO_CHANNEL: &str = "this build has no release channel of its own, so it doesn't update itself (build it with ABA_UPDATE_REPO=owner/name and ABA_UPDATE_KEY=<base64 ed25519 public key>)";
+
+/// The port's own release channel, set when building. Port-only (not in Go):
+/// without both values, or with upstream's repo or key, nothing is checked or
+/// downloaded, so the Rust build is never replaced by upstream's Go binary.
+fn channel() -> Option<(&'static str, &'static str)> {
+    channel_from(
+        option_env!("ABA_UPDATE_REPO"),
+        option_env!("ABA_UPDATE_KEY"),
+    )
+}
+
+fn channel_from(
+    repo: Option<&'static str>,
+    key: Option<&'static str>,
+) -> Option<(&'static str, &'static str)> {
+    let (repo, key) = (repo?.trim(), key?.trim());
+    if repo.is_empty() || key.is_empty() || repo.eq_ignore_ascii_case(REPO) || key == PUBLIC_KEY {
+        return None;
+    }
+    Some((repo, key))
 }
 
 fn parse(v: &str) -> Option<[i64; 3]> {
@@ -229,7 +261,7 @@ pub fn pools(cancel: &AtomicBool, tag: &str) -> anyhow::Result<Vec<u8>> {
 }
 
 fn pools_from(src: &Source, cancel: &AtomicBool, tag: &str) -> anyhow::Result<Vec<u8>> {
-    if !updatable(tag) {
+    if parse(tag).is_none() {
         bail!("{tag} is not a published version");
     }
     let url = format!("{}/tags/{}", src.releases_api, path_escape(tag));
@@ -312,7 +344,10 @@ fn write_file(path: &str, b: &[u8]) -> anyhow::Result<()> {
 
 /// VerifySignature checks sig (base64 ed25519, optional trailing newline) over msg.
 pub fn verify_signature(msg: &[u8], sig: &[u8]) -> anyhow::Result<()> {
-    verify_with(PUBLIC_KEY, msg, sig)
+    let Some((_, key)) = channel() else {
+        bail!(NO_CHANNEL);
+    };
+    verify_with(key, msg, sig)
 }
 
 /// Go's `base64.StdEncoding.DecodeString`: padded, `\r` and `\n` skipped,
