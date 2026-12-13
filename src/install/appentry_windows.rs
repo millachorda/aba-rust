@@ -30,7 +30,8 @@ use crate::{gofs, paths};
 pub const APP_NAME: &str = "A Better Antivirus";
 
 const APP_PUBLISHER: &str = "A Better Antivirus contributors";
-const APP_URL: &str = "https://github.com/vulnix0x4/a-better-antivirus";
+// Port-only: the "Installed apps" link points at this port, not upstream (whose issues it is not).
+const APP_URL: &str = "https://github.com/millachorda/aba-rust";
 
 /// Windows lists whatever has a key under here. The key's own name is never shown.
 fn uninstall_key_path() -> String {

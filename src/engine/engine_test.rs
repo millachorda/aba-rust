@@ -42,6 +42,8 @@ pub(super) struct FakeState {
     pub gone: HashMap<u32, bool>,
     /// Verify takes this long (signature checks can be slow)
     pub slow_sig: Duration,
+    /// How many verify calls have started (tests wait on it instead of sleeping)
+    pub verifying: usize,
     pub held: Vec<u32>,
     pub parents: HashMap<u32, Vec<Ancestor>>,
     /// image -> pids running it
@@ -99,7 +101,8 @@ impl Ops for Fake {
     }
     fn verify(&self, path: &str) -> Provenance {
         let (d, sig) = {
-            let s = self.s();
+            let mut s = self.s();
+            s.verifying += 1;
             (s.slow_sig, s.sigs.get(path).cloned().unwrap_or_default())
         };
         std::thread::sleep(d);
@@ -1683,7 +1686,12 @@ fn instant_and_event_log_never_both_freeze() {
     f.s().slow_sig = Duration::from_millis(150);
     let got = std::thread::scope(|s| {
         let h = s.spawn(|| e.decide_instant(100, DESKTOP_BAIT));
-        std::thread::sleep(Duration::from_millis(30));
+        // Go sleeps 30 ms here; under parallel test load that can lose the race,
+        // so wait until the instant path is inside its (slow) signature check.
+        let t0 = std::time::Instant::now();
+        while f.s().verifying == 0 && t0.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         e.handle_access(&ev(100, STEALER, DESKTOP_BAIT, 1));
         h.join().unwrap()
     });
