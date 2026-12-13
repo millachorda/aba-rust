@@ -2090,9 +2090,12 @@ fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
                     }
                     in_row += 1;
                     Frame::new()
-                        // The waiting one: its colour and no outline, so it
-                        // reads as a state, not a button.
-                        .stroke(c.map_or(Stroke::new(1.0, p.border), |_| Stroke::NONE))
+                        // The waiting one: bordered like the rest, in its
+                        // severity's colour, faintly tinted.
+                        .fill(c.map_or(Color32::TRANSPARENT, |c| {
+                            c.gamma_multiply(TINT[usize::from(ui.visuals().dark_mode)])
+                        }))
+                        .stroke(Stroke::new(1.0, c.unwrap_or(p.border)))
                         .corner_radius(CornerRadius::same(6))
                         .inner_margin(Margin::symmetric(8, if compact() { 2 } else { 3 }))
                         .show(ui, |ui| {
