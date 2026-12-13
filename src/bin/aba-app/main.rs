@@ -169,10 +169,11 @@ fn main() {
         Box::new(|| {
             let mut d = aba::ui::load_status();
             // The window's history goes further back than the dashboard's 8.
-            if !d.limited && d.cfg.is_some() {
-                if let Ok(all) = aba::alerts::list(HISTORY) {
-                    d.alerts = all;
-                }
+            if !d.limited
+                && d.cfg.is_some()
+                && let Ok(all) = aba::alerts::list(HISTORY)
+            {
+                d.alerts = all;
             }
             d
         })

@@ -42,6 +42,7 @@ pub fn bait_icon(kind: &str, name: &str) -> &'static str {
 
 /// chip: a bait's name in a dark pill, its icon before it and a dot after
 /// it (green: armed). `w` is filled in from the text.
+#[allow(clippy::too_many_arguments)]
 pub fn chip(ui: &Ui, g: &G, left: f32, cy: f32, ico: &str, name: &str, dot: Color32, hi: bool) {
     let p = Pal::of(ui);
     let f = kit::semibold(g.l(15.0));
@@ -103,7 +104,10 @@ impl App {
             super::badge_colour(p, b, d)
         };
         // The network behind everything on the left.
-        let clip = Rect::from_min_max(pos2(g.xl(96.0), g.yt(250.0)), pos2(g.x(1176.0), g.area.bottom()));
+        let clip = Rect::from_min_max(
+            pos2(g.xl(96.0), g.yt(250.0)),
+            pos2(g.x(1176.0), g.area.bottom()),
+        );
         art::network(ui, clip, g.p(630.0, 470.0), g.l(560.0), tint, t, p);
         // A fade at the bottom, under the "lately" bar.
         kit::vgrad(
@@ -148,7 +152,10 @@ impl App {
                 p.text,
             ));
         }
-        let runs: Vec<(&str, _, _)> = runs.iter().map(|(s, f, c)| (s.as_str(), f.clone(), *c)).collect();
+        let runs: Vec<(&str, _, _)> = runs
+            .iter()
+            .map(|(s, f, c)| (s.as_str(), f.clone(), *c))
+            .collect();
         let lh = kit::rich(ui, g.p(194.0, 208.0), &runs, g.l(900.0), 0.0).y;
         // What to do about it, when there's something.
         let by = g.yt(208.0) + lh + g.l(18.0);
@@ -158,28 +165,32 @@ impl App {
             bx += g.l(w + 12.0);
             kit::button(ui, g, r, id, ico, label, "", Kind::Plain, 16.0).clicked()
         };
-        if d.limited && d.at.is_some() {
-            if btn(ui, "home-admin", kit::I_ADMIN, "Restart as administrator", 280.0) {
+        if d.limited && matches!(b, Badge::Review { .. }) {
+            if btn(
+                ui,
+                "home-admin",
+                kit::I_ADMIN,
+                "Restart as administrator",
+                280.0,
+            ) {
                 self.restart_admin();
             }
         } else if d.at.is_some() {
-            match b {
-                Badge::NotInstalled => {
-                    if btn(ui, "home-install", kit::I_ADMIN, "Install", 150.0) {
-                        self.run(&["install"], true);
-                    }
+            // The one thing to do about it, if there is one.
+            let todo: Option<(&str, &str, &str, f32)> = match b {
+                Badge::NotInstalled => Some(("home-install", kit::I_ADMIN, "Install", 150.0)),
+                Badge::NotRunning => Some(("home-repair", kit::I_ADMIN, "Repair", 150.0)),
+                Badge::Attention => Some(("home-check", kit::I_REFRESH, "Check now", 170.0)),
+                _ => None,
+            };
+            if let Some((id, ico, label, w)) = todo
+                && btn(ui, id, ico, label, w)
+            {
+                if b == Badge::Attention {
+                    self.check_now();
+                } else {
+                    self.run(&["install"], true);
                 }
-                Badge::NotRunning => {
-                    if btn(ui, "home-repair", kit::I_ADMIN, "Repair", 150.0) {
-                        self.run(&["install"], true);
-                    }
-                }
-                Badge::Attention => {
-                    if btn(ui, "home-check", kit::I_REFRESH, "Check now", 170.0) {
-                        self.check_now();
-                    }
-                }
-                _ => {}
             }
         }
 
@@ -188,10 +199,18 @@ impl App {
         if !d.limited
             && let Some(st) = &d.state
         {
-            let live: Vec<_> = st.baits.values().filter(|b| b.status != "retired").collect();
+            let live: Vec<_> = st
+                .baits
+                .values()
+                .filter(|b| b.status != "retired")
+                .collect();
             for (i, bait) in live.iter().take(CHIPS.len()).enumerate() {
                 let (x, y) = CHIPS[i];
-                let dot = if bait.status == "ok" { p.green } else { p.amber };
+                let dot = if bait.status == "ok" {
+                    p.green
+                } else {
+                    p.amber
+                };
                 chip(
                     ui,
                     g,
@@ -297,7 +316,7 @@ impl App {
         let dial = kit::hit(
             ui,
             r,
-            eframe::egui::Id::new("level-card"),
+            eframe::egui::Id::unique("level-card"),
             "Protection level",
             g.cr(28.0),
         );
@@ -341,10 +360,8 @@ impl App {
                 (p.raised, p.text)
             };
             ui.painter().rect_filled(tr, g.cr(22.0), fill);
-            let ib = Rect::from_center_size(
-                pos2(tr.center().x, g.y(525.0)),
-                vec2(g.l(74.0), g.l(74.0)),
-            );
+            let ib =
+                Rect::from_center_size(pos2(tr.center().x, g.y(525.0)), vec2(g.l(74.0), g.l(74.0)));
             ui.painter().rect_filled(
                 ib,
                 g.cr(18.0),
@@ -376,9 +393,13 @@ impl App {
                 kit::font(g.l(15.0)),
                 fg,
             );
-            let id = eframe::egui::Id::new(("trap", i));
+            let id = eframe::egui::Id::unique(("trap", i));
             if kit::hit(ui, tr, id, label, g.cr(22.0)).clicked() {
-                self.screen = if i == 0 { Screen::Baits } else { Screen::Settings };
+                self.screen = if i == 0 {
+                    Screen::Baits
+                } else {
+                    Screen::Settings
+                };
             }
         }
 
@@ -418,18 +439,22 @@ impl App {
         if p.dark {
             kit::glow(ui.painter(), play.center(), g.l(56.0), p.amber_fill, 0.35);
         }
-        let can = !d.limited || self.shared.demo;
         let resp = kit::button(ui, g, play, "safe-test", "", "", "", Kind::Amber, 16.0)
             .on_hover_text("Run `aba test`: a harmless fake stealer opens a bait");
         let (c, k) = (play.center() + vec2(g.l(3.0), 0.0), g.l(10.0));
         ui.painter().add(eframe::egui::Shape::convex_polygon(
-            vec![c + vec2(-k * 0.8, -k), c + vec2(k, 0.0), c + vec2(-k * 0.8, k)],
+            vec![
+                c + vec2(-k * 0.8, -k),
+                c + vec2(k, 0.0),
+                c + vec2(-k * 0.8, k),
+            ],
             Color32::from_rgb(0x2a, 0x1c, 0x00),
             Stroke::NONE,
         ));
-        if resp.clicked() && can {
-            // Not elevated: stealers run as you, and so must the test.
-            self.run(&["test"], false);
+        if resp.clicked() {
+            // `aba test` reads ABA's state, so it asks for administrator
+            // rights; the fake stealer it starts runs without them.
+            self.run(&["test"], true);
         }
     }
 
@@ -505,7 +530,7 @@ impl App {
             let resp = kit::hit(
                 ui,
                 row,
-                eframe::egui::Id::new(("lately", i)),
+                eframe::egui::Id::unique(("lately", i)),
                 &a.exe_name(),
                 g.cr(16.0),
             );

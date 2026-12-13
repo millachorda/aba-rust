@@ -36,14 +36,19 @@ pub fn network(ui: &Ui, clip: Rect, c: Pos2, radius: f32, tint: Color32, t: f32,
     // Rings.
     for k in 1..=RINGS {
         let r = radius * k as f32 / RINGS as f32;
-        let pts: Vec<Pos2> = (0..=64).map(|i| plane(c, r, i as f32 / 64.0 * TAU)).collect();
+        let pts: Vec<Pos2> = (0..=64)
+            .map(|i| plane(c, r, i as f32 / 64.0 * TAU))
+            .collect();
         pt.add(Shape::line(pts, if k % 2 == 0 { line } else { faint }));
     }
     // Spokes, and the nodes where they cross the rings (nudged a little).
     let mut nodes = Vec::new();
     for s in 0..SPOKES {
         let a = s as f32 / SPOKES as f32 * TAU + 0.11;
-        pt.line_segment([plane(c, radius * 0.18, a), plane(c, radius * 1.05, a)], faint);
+        pt.line_segment(
+            [plane(c, radius * 0.18, a), plane(c, radius * 1.05, a)],
+            faint,
+        );
         for k in 2..=RINGS {
             let seed = (s * 31 + k * 7) as u32;
             let r = radius * (k as f32 - 0.3 + hash(seed) * 0.6) / RINGS as f32;
@@ -78,7 +83,10 @@ pub fn network(ui: &Ui, clip: Rect, c: Pos2, radius: f32, tint: Color32, t: f32,
         let ring: Vec<Pos2> = (0..=32)
             .map(|j| {
                 let a = j as f32 / 32.0 * TAU;
-                pos2(n.x + radius * 0.06 * a.cos(), n.y + radius * 0.025 * a.sin())
+                pos2(
+                    n.x + radius * 0.06 * a.cos(),
+                    n.y + radius * 0.025 * a.sin(),
+                )
             })
             .collect();
         pt.add(Shape::line(ring, line));
@@ -95,7 +103,11 @@ pub fn network(ui: &Ui, clip: Rect, c: Pos2, radius: f32, tint: Color32, t: f32,
     if p.dark {
         glow(pt, c, core * 3.2, tint, 0.45);
     }
-    pt.circle_filled(c, core, tint.gamma_multiply(if p.dark { 0.18 } else { 0.12 }));
+    pt.circle_filled(
+        c,
+        core,
+        tint.gamma_multiply(if p.dark { 0.18 } else { 0.12 }),
+    );
     let ring = Stroke::new(1.5, tint.gamma_multiply(0.8));
     pt.circle_stroke(c, core, ring);
     for k in [0.45f32, 0.8] {
@@ -105,7 +117,10 @@ pub fn network(ui: &Ui, clip: Rect, c: Pos2, radius: f32, tint: Color32, t: f32,
                 pos2(c.x + core * k * a.cos(), c.y + core * a.sin())
             })
             .collect();
-        pt.add(Shape::line(pts, Stroke::new(1.0, tint.gamma_multiply(0.55))));
+        pt.add(Shape::line(
+            pts,
+            Stroke::new(1.0, tint.gamma_multiply(0.55)),
+        ));
     }
     pt.line_segment(
         [c - vec2(core, 0.0), c + vec2(core, 0.0)],
@@ -162,7 +177,10 @@ pub fn ice(ui: &Ui, c: Pos2, size: f32, t: f32, p: Pal) {
         let a = i as f32 / 14.0 * TAU + hash(i) * 0.3;
         let r = size * (0.2 + hash(i + 40) * 0.12);
         let q = core + vec2(a.cos(), a.sin()) * r;
-        pt.line_segment([core, q], Stroke::new(size * 0.012, red.gamma_multiply(0.8)));
+        pt.line_segment(
+            [core, q],
+            Stroke::new(size * 0.012, red.gamma_multiply(0.8)),
+        );
         glow(pt, q, size * 0.05, red, 0.9 * pulse);
         pt.circle_filled(q, size * 0.022, Color32::from_rgb(0xff, 0x9a, 0x8a));
     }
@@ -223,7 +241,10 @@ pub fn dial(ui: &Ui, c: Pos2, r: f32, at: Option<f32>, p: Pal) {
         let dir = vec2(a.cos(), a.sin());
         pt.line_segment(
             [c + dir * r0, c + dir * r1],
-            Stroke::new(if i % 6 == 0 { 3.0 } else { 2.0 }, if lit { p.green } else { off }),
+            Stroke::new(
+                if i % 6 == 0 { 3.0 } else { 2.0 },
+                if lit { p.green } else { off },
+            ),
         );
     }
     // The lit arc just inside the ticks.
@@ -234,7 +255,10 @@ pub fn dial(ui: &Ui, c: Pos2, r: f32, at: Option<f32>, p: Pal) {
                 c + vec2(a.cos(), a.sin()) * r * 0.74
             })
             .collect();
-        pt.add(Shape::line(pts, Stroke::new(3.0, p.green.gamma_multiply(0.8))));
+        pt.add(Shape::line(
+            pts,
+            Stroke::new(3.0, p.green.gamma_multiply(0.8)),
+        ));
         let a = ang(x);
         let tip = c + vec2(a.cos(), a.sin()) * r * 1.1;
         if p.dark {
@@ -320,7 +344,10 @@ pub fn hook(ui: &Ui, c: Pos2, r: f32, col: Color32) {
 pub fn pick(ui: &Ui, c: Pos2, r: f32, col: Color32) {
     let pt = ui.painter();
     let w = Stroke::new((r * 0.16).max(1.5), col);
-    pt.line_segment([c + vec2(-r * 0.7, r * 0.8), c + vec2(r * 0.2, -r * 0.3)], w);
+    pt.line_segment(
+        [c + vec2(-r * 0.7, r * 0.8), c + vec2(r * 0.2, -r * 0.3)],
+        w,
+    );
     let pts: Vec<Pos2> = (0..=20)
         .map(|i| {
             let a = PI * 1.05 + i as f32 / 20.0 * PI * 0.9;

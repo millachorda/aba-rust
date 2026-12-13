@@ -123,7 +123,9 @@ fn restart_card(app: &mut App, ui: &mut Ui, c: &Col, y: f32, what: &str) -> f32 
 
 /// home_short: a path with the user's folder as ~.
 fn short_path(path: &str, cfg: Option<&Config>) -> String {
-    let home = cfg.map(|c| c.user.profile.as_str()).filter(|h| !h.is_empty());
+    let home = cfg
+        .map(|c| c.user.profile.as_str())
+        .filter(|h| !h.is_empty());
     let home = home.map_or_else(
         || {
             // The demo (and an older config) has no profile: the usual one.
@@ -178,13 +180,20 @@ impl App {
                     pos2(inner.left(), inner.top() + c.l(76.0) * i as f32),
                     vec2(inner.width(), c.l(64.0)),
                 );
-                let resp = kit::hit(ui, row, Id::new(("hist", i)), &a.exe_name(), c.g.cr(16.0));
+                let resp = kit::hit(
+                    ui,
+                    row,
+                    Id::unique(("hist", i)),
+                    &a.exe_name(),
+                    c.g.cr(16.0),
+                );
                 ui.painter().rect_filled(
                     row,
                     c.g.cr(16.0),
                     if resp.hovered() { p.border } else { p.raised },
                 );
-                let inner_row = Rect::from_min_max(row.min, pos2(row.right() - c.l(34.0), row.max.y));
+                let inner_row =
+                    Rect::from_min_max(row.min, pos2(row.right() - c.l(34.0), row.max.y));
                 home::event_row(ui, &c.g, inner_row, a, now, d);
                 kit::glyph(
                     ui,
@@ -209,7 +218,9 @@ impl App {
         let line = if total == healthy {
             format!("{total} armed. Each is a fake secret no honest program has a reason to open.")
         } else {
-            format!("{healthy} of {total} armed: some are missing or changed. Check them now to put them back.")
+            format!(
+                "{healthy} of {total} armed: some are missing or changed. Check them now to put them back."
+            )
         };
         let mut check = false;
         page(ui, g, "Baits", &line, |ui, c, y| {
@@ -240,7 +251,11 @@ impl App {
                     "Restart as administrator to see each bait and where it is.",
                 ) + c.l(20.0);
             } else if let Some(st) = &d.state {
-                let live: Vec<_> = st.baits.values().filter(|b| b.status != "retired").collect();
+                let live: Vec<_> = st
+                    .baits
+                    .values()
+                    .filter(|b| b.status != "retired")
+                    .collect();
                 let rows = live.len().max(1) as f32;
                 let inner = section(ui, c, y, "Armed baits", c.l(70.0 * rows - 10.0));
                 let now = Local::now();
@@ -311,7 +326,11 @@ impl App {
                 y = inner.bottom() + c.l(42.0);
             }
             // What keeps them watched.
-            let health = d.state.as_ref().map(|s| s.health.clone()).unwrap_or_default();
+            let health = d
+                .state
+                .as_ref()
+                .map(|s| s.health.clone())
+                .unwrap_or_default();
             if !health.is_empty() {
                 let inner = section(
                     ui,
@@ -403,7 +422,11 @@ impl App {
                 );
                 kit::tile(ui, ir, kit::I_APP, p.card, p.green);
                 let name = if !r.path.is_empty() {
-                    r.path.rsplit(['\\', '/']).next().unwrap_or(&r.path).to_string()
+                    r.path
+                        .rsplit(['\\', '/'])
+                        .next()
+                        .unwrap_or(&r.path)
+                        .to_string()
                 } else if !r.command_line.is_empty() {
                     r.command_line.clone()
                 } else {
@@ -420,7 +443,7 @@ impl App {
                 );
                 let mut what = aba::trust::describe(r, &names);
                 if !r.note.is_empty() {
-                    what = format!("{what}. {}", r.note);
+                    what = format!("{what}. {}", capital(&r.note));
                 }
                 kit::text(
                     ui,
@@ -434,7 +457,12 @@ impl App {
                     ui,
                     pos2(row.left() + c.l(68.0), row.top() + c.l(61.0)),
                     Align2::LEFT_CENTER,
-                    &kit::fit(ui, &short_path(&r.path, d.cfg.as_ref()), &kit::font(c.l(13.0)), w),
+                    &kit::fit(
+                        ui,
+                        &short_path(&r.path, d.cfg.as_ref()),
+                        &kit::font(c.l(13.0)),
+                        w,
+                    ),
                     kit::font(c.l(13.0)),
                     p.dim,
                 );
@@ -493,12 +521,15 @@ impl App {
                     vec2(w, c.l(132.0)),
                 );
                 let on = at == Some(i);
-                let resp = kit::hit(ui, r, Id::new(("level", i)), &pr.name, c.g.cr(18.0));
+                let resp = kit::hit(ui, r, Id::unique(("level", i)), &pr.name, c.g.cr(18.0));
                 ui.painter().rect(
                     r,
                     c.g.cr(18.0),
                     if resp.hovered() { p.border } else { p.raised },
-                    Stroke::new(if on { 2.0 } else { 1.0 }, if on { p.green } else { p.border }),
+                    Stroke::new(
+                        if on { 2.0 } else { 1.0 },
+                        if on { p.green } else { p.border },
+                    ),
                     eframe::egui::StrokeKind::Inside,
                 );
                 kit::text(
@@ -607,11 +638,13 @@ impl App {
                 g: c.g,
             };
             let inner = section(ui, &left, y, "Phone alerts", c.l(108.0));
-            let from = cfg.as_ref().map_or("–", |c| match c.phone_min_tier.as_str() {
-                "critical" => "critical catches",
-                "info" => "every alert",
-                _ => "suspicious and critical catches",
-            });
+            let from = cfg
+                .as_ref()
+                .map_or("–", |c| match c.phone_min_tier.as_str() {
+                    "critical" => "critical catches",
+                    "info" => "every alert",
+                    _ => "suspicious and critical catches",
+                });
             kit::wrapped(
                 ui,
                 inner.min,
@@ -627,13 +660,33 @@ impl App {
                 vec2(c.l(120.0), c.l(44.0)),
             );
             let b2 = b1.translate(vec2(c.l(132.0), 0.0));
-            if kit::button(ui, &c.g, b1, "phone-setup", kit::I_PHONE, "Set up", "", Kind::Plain, 15.0)
-                .clicked()
+            if kit::button(
+                ui,
+                &c.g,
+                b1,
+                "phone-setup",
+                kit::I_PHONE,
+                "Set up",
+                "",
+                Kind::Plain,
+                15.0,
+            )
+            .clicked()
             {
                 run = Some((vec!["configure".into()], true));
             }
-            if kit::button(ui, &c.g, b2, "phone-test", kit::I_SEND, "Send a test", "", Kind::Ghost, 15.0)
-                .clicked()
+            if kit::button(
+                ui,
+                &c.g,
+                b2,
+                "phone-test",
+                kit::I_SEND,
+                "Send a test",
+                "",
+                Kind::Ghost,
+                15.0,
+            )
+            .clicked()
             {
                 run = Some((vec!["phone".into(), "test".into()], true));
             }
@@ -663,8 +716,18 @@ impl App {
                 pos2(inner.left(), inner.bottom() - c.l(44.0)),
                 vec2(c.l(200.0), c.l(44.0)),
             );
-            if kit::button(ui, &c.g, b1, "update", kit::I_REFRESH, "Check for updates", "", Kind::Plain, 15.0)
-                .clicked()
+            if kit::button(
+                ui,
+                &c.g,
+                b1,
+                "update",
+                kit::I_REFRESH,
+                "Check for updates",
+                "",
+                Kind::Plain,
+                15.0,
+            )
+            .clicked()
             {
                 run = Some((vec!["update".into()], true));
             }

@@ -45,7 +45,10 @@ impl App {
         // A darker wash behind the text, so it reads over the lines.
         kit::hgrad(
             ui,
-            Rect::from_min_max(pos2(g.area.left(), g.area.top()), pos2(g.xl(900.0), g.y(780.0))),
+            Rect::from_min_max(
+                pos2(g.area.left(), g.area.top()),
+                pos2(g.xl(900.0), g.y(780.0)),
+            ),
             p.bg.gamma_multiply(0.92),
             Color32::TRANSPARENT,
         );
@@ -90,7 +93,12 @@ impl App {
                 Stroke::new(1.0, p.border),
                 StrokeKind::Inside,
             );
-            art::snowflake(ui, pos2(r.left() + g.l(26.0), r.center().y), g.l(9.0), p.ice);
+            art::snowflake(
+                ui,
+                pos2(r.left() + g.l(26.0), r.center().y),
+                g.l(9.0),
+                p.ice,
+            );
             let x = kit::text(
                 ui,
                 pos2(r.left() + g.l(50.0), r.center().y),
@@ -230,14 +238,25 @@ impl App {
         let answers = view::answers(a);
         let mut x = 152.0;
         for (i, ans) in answers.iter().enumerate() {
-            let kind = if ans.primary { Kind::Danger } else { Kind::Plain };
+            let kind = if ans.primary {
+                Kind::Danger
+            } else {
+                Kind::Plain
+            };
             let (sub, ico) = if ans.primary {
                 ("Recommended", kit::I_CROSS)
             } else {
                 ("", "")
             };
-            let width = |t: &str, f| ui.painter().layout_no_wrap(t.to_string(), f, p.text).size().x / g.s;
-            let lw = width(ans.label, kit::semibold(g.l(20.0))).max(width(sub, kit::font(g.l(13.0))));
+            let width = |t: &str, f| {
+                ui.painter()
+                    .layout_no_wrap(t.to_string(), f, p.text)
+                    .size()
+                    .x
+                    / g.s
+            };
+            let lw =
+                width(ans.label, kit::semibold(g.l(20.0))).max(width(sub, kit::font(g.l(13.0))));
             let w = lw + if ans.primary { 100.0 } else { 48.0 };
             let r = Rect::from_min_size(g.p(x, y), vec2(g.l(w), g.l(76.0)));
             let resp = kit::button(
@@ -358,7 +377,7 @@ impl App {
                         pos2(rx(148.0), ry(80.0)),
                         vec2(lw + g.l(34.0), g.l(32.0)),
                     );
-                    back = kit::hit(ui, br, Id::new("report-back"), from, g.cr(8.0)).clicked();
+                    back = kit::hit(ui, br, Id::unique("report-back"), from, g.cr(8.0)).clicked();
                     kit::glyph(
                         ui,
                         pos2(br.left() + g.l(10.0), br.center().y),
@@ -672,8 +691,13 @@ fn timeline_bar(ui: &Ui, g: &G, tl: &[Moment], cut: bool) {
     let split = g.x(1116.0);
     let frozen_at = tl.iter().position(|m| m.mark == Mark::Frozen);
     let rad = g.cr(28.0);
-    ui.painter()
-        .rect(r, rad, p.card, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    ui.painter().rect(
+        r,
+        rad,
+        p.card,
+        Stroke::new(1.0, p.border),
+        StrokeKind::Inside,
+    );
     let left = Rect::from_min_max(r.min, pos2(split, r.max.y));
     // A red glow along the free part.
     kit::hgrad(
@@ -762,15 +786,25 @@ fn moment(ui: &Ui, g: &G, at: Pos2, m: &Moment, p: Pal, frozen: bool, w: f32) {
             at + vec2(-d, 0.0),
         ];
         kit::glow(ui.painter(), at, g.l(26.0), p.ice, 0.6);
-        ui.painter()
-            .add(egui::Shape::convex_polygon(pts, Color32::WHITE, Stroke::new(2.0, p.ice)));
+        ui.painter().add(egui::Shape::convex_polygon(
+            pts,
+            Color32::WHITE,
+            Stroke::new(2.0, p.ice),
+        ));
     } else {
         kit::glow(ui.painter(), at, g.l(22.0), c, 0.5);
         ui.painter().circle_filled(at, g.l(10.0), c);
-        ui.painter()
-            .circle_stroke(at, g.l(10.0), Stroke::new(2.0, Color32::WHITE.gamma_multiply(0.5)));
+        ui.painter().circle_stroke(
+            at,
+            g.l(10.0),
+            Stroke::new(2.0, Color32::WHITE.gamma_multiply(0.5)),
+        );
     }
-    let tx = if frozen { at.x + g.l(15.0) } else { at.x - g.l(9.0) };
+    let tx = if frozen {
+        at.x + g.l(15.0)
+    } else {
+        at.x - g.l(9.0)
+    };
     kit::text(
         ui,
         pos2(tx, at.y - g.l(30.0)),
@@ -863,15 +897,20 @@ fn report_timeline(ui: &Ui, g: &G, card: Rect, tl: &[Moment], a: &Alert, cut: bo
         let c = mark_colour(p, m.mark);
         let tr = Rect::from_min_size(pos2(x, ly - g.l(28.0)), vec2(g.l(56.0), g.l(56.0)));
         ui.painter().rect_filled(tr, g.cr(14.0), p.raised);
-        ui.painter()
-            .rect_stroke(tr, g.cr(14.0), Stroke::new(1.0, p.border), StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            tr,
+            g.cr(14.0),
+            Stroke::new(1.0, p.border),
+            StrokeKind::Inside,
+        );
         match m.mark {
             Mark::Frozen => art::snowflake(ui, tr.center(), g.l(14.0), p.ice),
             Mark::Bait => art::hook(ui, tr.center(), g.l(13.0), p.amber),
             Mark::Sent => kit::glyph(ui, tr.center(), kit::I_UP, g.l(24.0), p.amber),
             Mark::Read => {
                 kit::glow(ui.painter(), tr.center(), g.l(16.0), p.red_fill, 0.6);
-                ui.painter().circle_filled(tr.center(), g.l(11.0), p.red_fill);
+                ui.painter()
+                    .circle_filled(tr.center(), g.l(11.0), p.red_fill);
             }
             Mark::Start => kit::glyph(ui, tr.center(), kit::I_APP, g.l(22.0), p.red),
         }

@@ -238,12 +238,13 @@ impl App {
         for (i, (screen, ico, label)) in NAV.iter().enumerate() {
             let cy = g.yt(112.0 + 73.5 * i as f32);
             let r = Rect::from_center_size(pos2(bar.center().x, cy), vec2(g.l(60.0), g.l(64.0)));
-            let resp = kit::hit(ui, r, egui::Id::new(("nav", i)), label, g.cr(16.0));
+            let resp = kit::hit(ui, r, egui::Id::unique(("nav", i)), label, g.cr(16.0));
             let on = self.screen == *screen;
             if on {
                 ui.painter().rect_filled(r, g.cr(16.0), p.raised);
             } else if resp.hovered() {
-                ui.painter().rect_filled(r, g.cr(16.0), p.raised.gamma_multiply(0.6));
+                ui.painter()
+                    .rect_filled(r, g.cr(16.0), p.raised.gamma_multiply(0.6));
             }
             let c = if on { p.text } else { p.dim };
             let ic = pos2(r.center().x, cy - g.l(8.0));
@@ -301,8 +302,6 @@ impl App {
         );
         let (word, c) = if d.at.is_none() {
             ("Checking…".to_string(), p.dim)
-        } else if frozen && !d.limited {
-            ("Something is frozen".to_string(), p.ice)
         } else if frozen {
             ("Something is frozen".to_string(), p.ice)
         } else if b == Badge::Protected {
@@ -335,14 +334,15 @@ impl App {
         let Some(m) = &self.msg else { return };
         let p = Pal::of(ui);
         let f = kit::font(g.l(14.0));
-        let gal = ui
-            .painter()
-            .layout(m.text.clone(), f, p.text, g.l(640.0));
+        let gal = ui.painter().layout(m.text.clone(), f, p.text, g.l(640.0));
         let extra = if m.admin.is_some() { g.l(190.0) } else { 0.0 };
         let w = gal.size().x + g.l(80.0) + extra;
         let h = gal.size().y + g.l(26.0);
         let r = Rect::from_center_size(
-            pos2(g.area.center().x + g.l(40.0), g.area.bottom() - g.l(36.0) - h / 2.0),
+            pos2(
+                g.area.center().x + g.l(40.0),
+                g.area.bottom() - g.l(36.0) - h / 2.0,
+            ),
             vec2(w, h),
         );
         ui.painter().rect(
@@ -366,8 +366,14 @@ impl App {
             pos2(r.right() - g.l(22.0), r.center().y),
             vec2(g.l(28.0), g.l(28.0)),
         );
-        let mut clear = kit::hit(ui, close, egui::Id::new("msg-close"), "Dismiss", g.cr(8.0))
-            .clicked();
+        let mut clear = kit::hit(
+            ui,
+            close,
+            egui::Id::unique("msg-close"),
+            "Dismiss",
+            g.cr(8.0),
+        )
+        .clicked();
         kit::glyph(ui, close.center(), kit::I_CROSS, g.l(11.0), p.dim);
         if let Some(args) = m.admin {
             let br = Rect::from_min_size(

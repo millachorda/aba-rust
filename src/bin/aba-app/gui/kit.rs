@@ -66,7 +66,7 @@ pub const LIGHT: Pal = Pal {
     text: Color32::from_rgb(0x12, 0x18, 0x15),
     dim: Color32::from_rgb(0x4b, 0x56, 0x50),
     green: Color32::from_rgb(0x0e, 0x7a, 0x3c),
-    green_fill: Color32::from_rgb(0x1f, 0xa8, 0x5a),
+    green_fill: Color32::from_rgb(0x11, 0x79, 0x3b),
     on_green: Color32::WHITE,
     ice: Color32::from_rgb(0x15, 0x63, 0xa8),
     red: Color32::from_rgb(0xb4, 0x23, 0x1a),
@@ -96,7 +96,6 @@ pub const I_CARD: &str = "\u{E8C7}";
 pub const I_GLOBE: &str = "\u{E774}";
 pub const I_FOLDER: &str = "\u{E8B7}";
 pub const I_EYE: &str = "\u{E7B3}";
-pub const I_PLAY: &str = "\u{E768}";
 pub const I_CROSS: &str = "\u{E711}";
 pub const I_CHEVRON: &str = "\u{E76C}";
 pub const I_BACK: &str = "\u{E76B}";
@@ -105,8 +104,6 @@ pub const I_SAVE: &str = "\u{E896}";
 pub const I_CODE: &str = "\u{E943}";
 pub const I_REFRESH: &str = "\u{E72C}";
 pub const I_PASTE: &str = "\u{E77F}";
-pub const I_BOLT: &str = "\u{E945}";
-pub const I_HELP: &str = "\u{E9CE}";
 pub const I_UP: &str = "\u{E74A}";
 pub const I_ADMIN: &str = "\u{E7EF}";
 pub const I_CHECK: &str = "\u{E73E}";
@@ -319,8 +316,13 @@ pub fn fit(ui: &Ui, s: &str, f: &FontId, w: f32) -> String {
 
 /// card: a rounded panel.
 pub fn card(ui: &Ui, r: Rect, rad: CornerRadius, p: Pal) {
-    ui.painter()
-        .rect(r, rad, p.card, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    ui.painter().rect(
+        r,
+        rad,
+        p.card,
+        Stroke::new(1.0, p.border),
+        StrokeKind::Inside,
+    );
 }
 
 /// glyph: an icon centred on c.
@@ -356,7 +358,7 @@ pub fn hit(ui: &Ui, r: Rect, id: Id, label: &str, rad: CornerRadius) -> Response
         .interact(r, id, Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     let l = label.to_string();
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &l));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &l));
     if resp.has_focus() {
         let p = Pal::of(ui);
         ui.painter().rect_stroke(
@@ -384,7 +386,7 @@ pub fn button(
 ) -> Response {
     let p = Pal::of(ui);
     let rad = g.cr(if kind == Kind::Amber { 999.0 } else { 16.0 });
-    let resp = hit(ui, r, Id::new(id), label, rad);
+    let resp = hit(ui, r, Id::unique(id), label, rad);
     let hov = resp.hovered();
     let (fill, fg, stroke) = match kind {
         Kind::Danger => (
@@ -418,23 +420,45 @@ pub fn button(
     };
     if kind == Kind::Danger && p.dark {
         // A soft red glow under it.
-        glow(ui.painter(), r.center() + vec2(0.0, r.height() * 0.25), r.height() * 0.9, p.red_fill, 0.3);
+        glow(
+            ui.painter(),
+            r.center() + vec2(0.0, r.height() * 0.25),
+            r.height() * 0.9,
+            p.red_fill,
+            0.3,
+        );
     }
-    ui.painter()
-        .rect(r, rad, fill, stroke, StrokeKind::Inside);
+    ui.painter().rect(r, rad, fill, stroke, StrokeKind::Inside);
     let f = semibold(g.l(size));
     let lw = ui
         .painter()
         .layout_no_wrap(label.to_string(), f.clone(), fg)
         .size()
         .x;
-    let iw = if ico.is_empty() { 0.0 } else { g.l(size) * 1.0 + g.l(10.0) };
+    let iw = if ico.is_empty() {
+        0.0
+    } else {
+        g.l(size) * 1.0 + g.l(10.0)
+    };
     let x0 = r.center().x - (lw + iw) / 2.0;
     if !ico.is_empty() {
-        glyph(ui, pos2(x0 + g.l(size) * 0.5, r.center().y), ico, g.l(size * 0.95), fg);
+        glyph(
+            ui,
+            pos2(x0 + g.l(size) * 0.5, r.center().y),
+            ico,
+            g.l(size * 0.95),
+            fg,
+        );
     }
     if sub.is_empty() {
-        text(ui, pos2(x0 + iw, r.center().y), Align2::LEFT_CENTER, label, f, fg);
+        text(
+            ui,
+            pos2(x0 + iw, r.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            f,
+            fg,
+        );
     } else {
         text(
             ui,
@@ -468,7 +492,7 @@ pub fn link(ui: &Ui, g: &G, pos: Pos2, a: Align2, id: &str, label: &str, size: f
         + g.l(size * 1.3);
     let h = g.l(size * 1.6);
     let r = a.anchor_size(pos, vec2(w, h));
-    let resp = hit(ui, r, Id::new(id), label, g.cr(6.0));
+    let resp = hit(ui, r, Id::unique(id), label, g.cr(6.0));
     let c = if resp.hovered() {
         p.link.gamma_multiply(1.2)
     } else {
@@ -489,7 +513,7 @@ pub fn link(ui: &Ui, g: &G, pos: Pos2, a: Align2, id: &str, label: &str, size: f
 pub fn switch(ui: &Ui, r: Rect, id: &str, label: &str, on: Option<bool>) -> Response {
     let p = Pal::of(ui);
     let rad = CornerRadius::same((r.height() / 2.0) as u8);
-    let resp = hit(ui, r, Id::new(id), label, rad);
+    let resp = hit(ui, r, Id::unique(id), label, rad);
     let (fill, knob_x) = match on {
         Some(true) => (p.green_fill, r.right() - r.height() / 2.0),
         Some(false) => (p.border, r.left() + r.height() / 2.0),
