@@ -418,16 +418,6 @@ pub fn button(
             Stroke::NONE,
         ),
     };
-    if kind == Kind::Danger && p.dark {
-        // A soft red glow under it.
-        glow(
-            ui.painter(),
-            r.center() + vec2(0.0, r.height() * 0.25),
-            r.height() * 0.9,
-            p.red_fill,
-            0.3,
-        );
-    }
     ui.painter().rect(r, rad, fill, stroke, StrokeKind::Inside);
     let f = semibold(g.l(size));
     let lw = ui

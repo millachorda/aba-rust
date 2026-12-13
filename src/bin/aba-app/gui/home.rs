@@ -175,13 +175,30 @@ impl App {
         let mut by = g.yt(208.0) + lh + g.l(18.0);
         let review = matches!(b, Badge::Review { .. });
         let admin = d.limited && !matches!(b, Badge::NotInstalled | Badge::NotRunning);
-        if admin && !review {
+        if admin {
             // Only this window lacks the rights; the service still freezes.
+            // A solid backing, so the line and button don't sit on the art.
+            let say = if review {
+                "Restart as administrator to see it and decide."
+            } else {
+                "Restart as administrator to see details and decide on catches."
+            };
+            by += g.l(14.0);
+            let tw = ui
+                .painter()
+                .layout_no_wrap(say.to_string(), kit::font(g.l(17.0)), p.dim)
+                .size()
+                .x;
+            let back = Rect::from_min_size(
+                pos2(g.xl(176.0), by - g.l(16.0)),
+                vec2(tw.max(g.l(280.0)) + g.l(38.0), g.l(118.0)),
+            );
+            kit::card(ui, back, g.cr(20.0), p);
             kit::text(
                 ui,
                 pos2(g.xl(194.0), by),
                 Align2::LEFT_TOP,
-                "Restart as administrator to see details and decide on catches.",
+                say,
                 kit::font(g.l(17.0)),
                 p.dim,
             );
@@ -264,7 +281,12 @@ impl App {
         let armed = app::bait_counts(d.state.as_ref()).1;
         if d.limited && matches!(b, Badge::Review { .. }) {
             let word = if frozen { "Frozen." } else { "Caught." };
-            return (word.into(), why.to_string());
+            // The way to see it is the button below the line: say it once.
+            let line = why
+                .replace("Restart with administrator rights to see which one.", "")
+                .trim()
+                .to_string();
+            return (word.into(), line);
         }
         match b {
             Badge::Protected => {
@@ -302,10 +324,11 @@ impl App {
                 let (i, n, s) = view::level(c);
                 (i.map(|i| i as f32 / 2.0), n.to_string(), s)
             }
+            // Hidden from this window, not off: the service runs it.
             None => (
                 None,
-                "Needs administrator".to_string(),
-                "Restart as administrator to see your level".to_string(),
+                "Hidden here".to_string(),
+                "Still running.\nRestart as administrator to see your level.".to_string(),
             ),
         };
         art::dial(ui, g.p(1380.0, 210.0), g.l(92.0), at, p);
@@ -325,22 +348,27 @@ impl App {
             kit::font(g.l(14.0)),
             p.dim,
         );
+        let two = sub.contains('\n');
         kit::text(
             ui,
-            g.p(1380.0, 330.0),
+            g.p(1380.0, if two { 318.0 } else { 330.0 }),
             Align2::CENTER_CENTER,
             &name,
             kit::semibold(g.l(32.0)),
             p.text,
         );
-        kit::text(
-            ui,
-            g.p(1380.0, 364.0),
-            Align2::CENTER_CENTER,
-            &sub,
-            kit::font(g.l(16.0)),
-            p.dim,
-        );
+        let lines: Vec<&str> = sub.lines().collect();
+        for (k, l) in lines.iter().enumerate() {
+            let dy = (k as f32 - (lines.len() - 1) as f32 / 2.0) * 21.0;
+            kit::text(
+                ui,
+                g.p(1380.0, if two { 362.0 } else { 364.0 } + dy),
+                Align2::CENTER_CENTER,
+                l,
+                kit::font(g.l(15.5)),
+                p.dim,
+            );
+        }
         let dial = kit::hit(
             ui,
             r,
@@ -406,17 +434,15 @@ impl App {
                 _ => art::pick(ui, ib.center(), g.l(18.0), ic),
             }
             if value.is_empty() {
-                // Not in the public summary: only an administrator sees it.
-                for (dy, w) in [(-9.0, "Needs"), (9.0, "administrator")] {
-                    kit::text(
-                        ui,
-                        pos2(tr.center().x, g.y(588.0 + dy)),
-                        Align2::CENTER_CENTER,
-                        w,
-                        kit::font(g.l(12.5)),
-                        p.dim,
-                    );
-                }
+                // Not in the public summary: hidden here, still running.
+                kit::text(
+                    ui,
+                    pos2(tr.center().x, g.y(588.0)),
+                    Align2::CENTER_CENTER,
+                    "\u{2014}",
+                    kit::semibold(g.l(28.0)),
+                    p.dim,
+                );
             } else {
                 kit::text(
                     ui,
@@ -436,7 +462,11 @@ impl App {
                 fg,
             );
             let id = eframe::egui::Id::unique(("trap", i));
-            if kit::hit(ui, tr, id, label, g.cr(22.0)).clicked() {
+            let mut resp = kit::hit(ui, tr, id, label, g.cr(22.0));
+            if value.is_empty() {
+                resp = resp.on_hover_text("Running in the service. Hidden from this window.");
+            }
+            if resp.clicked() {
                 self.screen = if i == 0 {
                     Screen::Baits
                 } else {
@@ -481,16 +511,19 @@ impl App {
         if p.dark {
             kit::glow(ui.painter(), play.center(), g.l(56.0), p.amber_fill, 0.35);
         }
-        // `aba test` needs administrator rights: say so before the click.
-        kit::glyph(ui, g.p(1226.0, 914.0), kit::I_ADMIN, g.l(16.0), p.dim);
-        kit::text(
-            ui,
-            g.p(1242.0, 914.0),
-            Align2::LEFT_CENTER,
-            "Runs as administrator",
-            kit::font(g.l(14.0)),
-            p.dim,
-        );
+        // `aba test` needs administrator rights: without them, say so
+        // before the click (Windows will ask).
+        if d.limited {
+            kit::glyph(ui, g.p(1226.0, 914.0), kit::I_ADMIN, g.l(16.0), p.dim);
+            kit::text(
+                ui,
+                g.p(1242.0, 914.0),
+                Align2::LEFT_CENTER,
+                "Runs as administrator",
+                kit::font(g.l(14.0)),
+                p.dim,
+            );
+        }
         let resp = kit::button(ui, g, play, "safe-test", "", "", "", Kind::Amber, 16.0)
             .on_hover_text("Run `aba test` as administrator: a harmless fake stealer opens a bait");
         let (c, k) = (play.center() + vec2(g.l(3.0), 0.0), g.l(10.0));

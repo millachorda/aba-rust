@@ -260,7 +260,10 @@ impl App {
             }
             let c = if on { p.text } else { p.dim };
             let ic = pos2(r.center().x, cy - g.l(8.0));
-            if ico.is_empty() {
+            if *screen == Screen::Settings {
+                let fill = if on { p.raised } else { p.side };
+                art::sliders(ui, ic, g.l(11.0), c, fill);
+            } else if ico.is_empty() {
                 art::hook(ui, ic, g.l(11.0), c);
             } else {
                 kit::glyph(ui, ic, ico, g.l(22.0), c);

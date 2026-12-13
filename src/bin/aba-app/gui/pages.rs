@@ -62,7 +62,7 @@ fn page(ui: &mut Ui, g: &G, title: &str, line: &str, body: impl FnOnce(&mut Ui, 
                     col.w(),
                 );
                 let end = body(ui, &col, top + g.l(140.0) + h);
-                ui.allocate_space(vec2(area.width() - g.l(20.0), end - top + g.l(40.0)));
+                ui.allocate_space(vec2(area.width() - g.l(20.0), end - top + g.l(110.0)));
             });
         // More below: the list fades out at the bottom edge.
         let view = out.inner_rect;
@@ -70,7 +70,7 @@ fn page(ui: &mut Ui, g: &G, title: &str, line: &str, body: impl FnOnce(&mut Ui, 
             let p = Pal::of(ui);
             kit::vgrad(
                 ui,
-                Rect::from_min_max(pos2(view.left(), view.bottom() - g.l(90.0)), view.max),
+                Rect::from_min_max(pos2(view.left(), view.bottom() - g.l(44.0)), view.max),
                 Color32::TRANSPARENT,
                 p.bg,
             );

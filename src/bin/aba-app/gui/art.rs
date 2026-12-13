@@ -137,6 +137,20 @@ pub fn network(ui: &Ui, clip: Rect, c: Pos2, radius: f32, tint: Color32, t: f32,
 }
 
 /// ice: a block of ice (a rounded cube seen from a little above) with a red
+/// sliders: the settings mark, two sliders with their knobs. `r` is half
+/// the width; `bg` fills the knobs over the line.
+pub fn sliders(ui: &Ui, c: Pos2, r: f32, col: Color32, bg: Color32) {
+    let pt = ui.painter();
+    let s = Stroke::new((r * 0.13).max(1.2), col);
+    for (dy, kx) in [(-0.45, 0.35), (0.45, -0.35)] {
+        let y = c.y + r * dy;
+        pt.line_segment([pos2(c.x - r, y), pos2(c.x + r, y)], s);
+        let k = pos2(c.x + r * kx, y);
+        pt.circle_filled(k, r * 0.28, bg);
+        pt.circle_stroke(k, r * 0.28, s);
+    }
+}
+
 /// threat: the caught program's mark, small: a red core with spikes, the
 /// same thing the ice block holds. `r` is the reach of the spikes.
 pub fn threat(ui: &Ui, c: Pos2, r: f32) {

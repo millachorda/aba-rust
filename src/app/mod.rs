@@ -604,7 +604,8 @@ pub fn demo(limited: bool, quiet: bool, now: DateTime<Local>) -> StatusData {
                     ..Default::default()
                 }],
                 created_at: ago_s(86_400 * 30),
-                last_check: ago_s(40),
+                // Checked one by one, a few minutes apart.
+                last_check: ago_s(40 + 97 * i as i64 % 900),
                 ..Default::default()
             },
         );

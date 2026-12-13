@@ -789,6 +789,25 @@ fn timeline_bar(ui: &Ui, g: &G, tl: &[Moment], cut: bool) {
                 Color32::from_rgb(0xe3, 0xee, 0xf6)
             },
         );
+        // Frost: lighter at the top, and a glint along its left edge.
+        kit::vgrad(
+            ui,
+            Rect::from_min_max(
+                pos2(split, r.top() + 1.0),
+                pos2(r.right() - rad.ne as f32, r.bottom() - 1.0),
+            ),
+            Color32::WHITE.gamma_multiply(if p.dark { 0.07 } else { 0.25 }),
+            Color32::TRANSPARENT,
+        );
+        kit::hgrad(
+            ui,
+            Rect::from_min_max(
+                pos2(split, r.top() + 1.0),
+                pos2(split + g.l(46.0), r.bottom() - 1.0),
+            ),
+            p.ice.gamma_multiply(0.16),
+            Color32::TRANSPARENT,
+        );
         ui.painter().line_segment(
             [pos2(split, r.top()), pos2(split, r.bottom())],
             Stroke::new(2.0, p.ice.gamma_multiply(0.7)),
