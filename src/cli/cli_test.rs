@@ -614,3 +614,38 @@ fn foreign_commands_match_go() {
         }
     }
 }
+
+/// Where pflag and clap could read the same line differently.
+#[test]
+fn clap_reads_what_pflag_checked() {
+    let m = runs(&["install", "--baits", "a", "--baits", "b,c"]);
+    assert_eq!(
+        cobra::strings(m.subcommand_matches("install").unwrap(), "baits"),
+        ["a", "b", "c"]
+    );
+    let m = runs(&["alerts", "a", "--elevated-pause", "b"]);
+    assert_eq!(
+        cobra::args(m.subcommand_matches("alerts").unwrap()),
+        ["a", "b"]
+    );
+    let m = runs(&["window-check", "1", "--elevated-pause", "2"]);
+    let w = m.subcommand_matches("window-check").unwrap();
+    let pids: Vec<&String> = w.get_many::<String>("pid").unwrap().collect();
+    assert_eq!(pids, ["1", "2"]);
+    // No clap-only bool left anywhere in the tree.
+    fn walk(c: &clap::Command) {
+        for a in c.get_arguments().filter(|a| !a.is_positional()) {
+            assert!(
+                !matches!(
+                    a.get_action(),
+                    clap::ArgAction::SetTrue | clap::ArgAction::SetFalse
+                ),
+                "{} --{}",
+                c.get_name(),
+                a.get_id()
+            );
+        }
+        c.get_subcommands().for_each(walk);
+    }
+    walk(&new_root());
+}
