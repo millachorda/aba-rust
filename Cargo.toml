@@ -21,6 +21,7 @@ preview = []
 anyhow = "1.0.105"
 # clipbait: Go encodes []byte as base64 in JSON (keeper messages).
 base64 = "0.22.1"
+clap = { version = "4.5", features = ["string", "wrap_help"] }
 chrono = { version = "0.4.46", features = ["serde"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "ring"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
