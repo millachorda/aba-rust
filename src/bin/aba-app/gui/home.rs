@@ -452,8 +452,8 @@ impl App {
             Stroke::NONE,
         ));
         if resp.clicked() {
-            // `aba test` reads ABA's state, so it asks for administrator
-            // rights; the fake stealer it starts runs without them.
+            // `aba test` requires administrator rights (require_admin); the
+            // fake stealer it starts runs with a restricted token.
             self.run(&["test"], true);
         }
     }

@@ -180,17 +180,23 @@ impl App {
                 let full = ui.max_rect();
                 let g = G::new(full);
                 let p = Pal::of(ui);
-                // A faint wash of colour from the top, like light on the scene.
-                kit::vgrad(
-                    ui,
-                    Rect::from_min_max(full.min, pos2(full.max.x, full.top() + g.l(300.0))),
-                    if p.dark {
-                        Color32::from_rgb(0x0d, 0x14, 0x11)
-                    } else {
-                        Color32::from_rgb(0xe6, 0xee, 0xe9)
-                    },
-                    p.bg,
-                );
+                // A faint wash of colour from the top, like light on the scene
+                // (not behind a catch: its own dark wash would cut it in an arc).
+                let catch = self.screen == Screen::Home
+                    && self.report.is_none()
+                    && app::waiting(&d).1.is_some();
+                if !catch {
+                    kit::vgrad(
+                        ui,
+                        Rect::from_min_max(full.min, pos2(full.max.x, full.top() + g.l(300.0))),
+                        if p.dark {
+                            Color32::from_rgb(0x0d, 0x14, 0x11)
+                        } else {
+                            Color32::from_rgb(0xe6, 0xee, 0xe9)
+                        },
+                        p.bg,
+                    );
+                }
                 self.content(ui, &g, &d, b, &why, frozen);
                 self.sidebar(ui, &g, &d, b);
                 self.top_bar(ui, &g, &d, b, frozen);
