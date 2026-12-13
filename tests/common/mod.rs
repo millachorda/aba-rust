@@ -59,6 +59,7 @@ pub fn stream(query: &str, f: impl FnMut(&str) + Send + 'static) -> Stream {
 }
 
 /// `strings.EqualFold`.
+#[allow(dead_code)] // not every test file compares names
 pub fn equal_fold(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
