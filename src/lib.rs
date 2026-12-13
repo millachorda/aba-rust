@@ -39,4 +39,5 @@ pub mod respond;
 pub mod session;
 pub mod svcctl;
 pub mod trust;
+pub mod ui;
 pub mod winsec;
