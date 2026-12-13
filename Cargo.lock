@@ -16,6 +16,7 @@ dependencies = [
  "num-bigint",
  "rcgen",
  "regex",
+ "ring",
  "roxmltree",
  "rustls",
  "serde",

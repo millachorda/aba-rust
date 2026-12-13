@@ -28,6 +28,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 sha2 = "0.10.9"
 serde_json = { version = "1.0.157", features = ["raw_value"] }
 regex = "1.13.2"
+# update: ed25519 release signatures (ring is already in through rustls).
+ring = "0.17.14"
 roxmltree = "0.21.2"
 ureq = { version = "2.12.1", default-features = false, features = ["native-tls", "gzip", "json"] }
 native-tls = "0.2"
