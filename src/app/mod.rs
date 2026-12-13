@@ -203,9 +203,9 @@ pub fn outcome(a: &Alert) -> &'static str {
         return state_word(&a.status);
     }
     match a.note.as_str() {
-        "killed" => "Ended by you",
-        n if n.contains("nothing trusted") => "Allowed by you",
-        "trusted" | "you trusted this program" => "Trusted",
+        "killed" => "You ended it",
+        n if n.contains("nothing trusted") => "You allowed it",
+        "trusted" | "you trusted this program" => "You trusted it",
         _ => "Resolved",
     }
 }
@@ -536,7 +536,7 @@ pub fn demo(limited: bool, now: DateTime<Local>) -> StatusData {
             kind: crate::alerts::KIND_READ.into(),
             tier: tier.clone(),
             title: title.into(),
-            summary: format!("{exe} opened {bait}, a decoy: nothing you use needs it."),
+            summary: format!("{exe} opened {bait}, a decoy."),
             status: "open".into(),
             baits: vec![BaitHit {
                 name: bait.into(),

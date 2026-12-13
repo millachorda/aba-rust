@@ -35,6 +35,8 @@ struct Pal {
     text: Color32,
     dim: Color32,
     accent: Color32,
+    /// Primary buttons: their fill and label.
+    fill: Color32,
     on_accent: Color32,
     good: Color32,
     warn: Color32,
@@ -51,7 +53,8 @@ const DARK: Pal = Pal {
     text: Color32::from_rgb(0xe8, 0xea, 0xed),
     dim: Color32::from_rgb(0xb4, 0xba, 0xc5),
     accent: Color32::from_rgb(0x4c, 0x9a, 0xff),
-    on_accent: Color32::from_rgb(0x0b, 0x16, 0x26),
+    fill: Color32::from_rgb(0x2f, 0x6f, 0xd0),
+    on_accent: Color32::WHITE,
     good: Color32::from_rgb(0x5f, 0xd4, 0x7f),
     warn: Color32::from_rgb(0xe8, 0xb3, 0x39),
     bad: Color32::from_rgb(0xff, 0x8a, 0x80),
@@ -67,6 +70,7 @@ const LIGHT: Pal = Pal {
     text: Color32::from_rgb(0x1b, 0x1f, 0x24),
     dim: Color32::from_rgb(0x4d, 0x55, 0x60),
     accent: Color32::from_rgb(0x0a, 0x64, 0xd6),
+    fill: Color32::from_rgb(0x0a, 0x64, 0xd6),
     on_accent: Color32::WHITE,
     good: Color32::from_rgb(0x11, 0x63, 0x29),
     warn: Color32::from_rgb(0x7a, 0x4f, 0x00),
@@ -217,8 +221,10 @@ pub struct App {
     /// Last frame's heights of the two card columns, unpadded, to even them.
     col_h: [f32; 2],
     /// Last frame's detail content height and its section tops.
-    detail_h: f32,
-    detail_breaks: Vec<f32>,
+    /// An alert's panel was opened this session (the hint is no longer needed).
+    picked: bool,
+    /// Scroll the panel to its last answer (the "More options" link).
+    jump: bool,
     /// Last frame's page content height and visible height.
     page_h: [f32; 2],
 }
@@ -246,8 +252,8 @@ impl App {
             frames: 0,
             hero_buttons_w: 360.0,
             col_h: [0.0; 2],
-            detail_h: 0.0,
-            detail_breaks: Vec::new(),
+            picked: false,
+            jump: false,
             page_h: [0.0; 2],
         }
     }
@@ -291,7 +297,7 @@ fn button(ui: &mut Ui, ico: &str, text: &str, primary: bool, tip: &str) -> Respo
 fn button_w(ui: &mut Ui, ico: &str, text: &str, primary: bool, tip: &str, w: f32) -> Response {
     let p = Pal::of(ui);
     let (fg, fill) = if primary {
-        (p.on_accent, p.accent)
+        (p.on_accent, p.fill)
     } else {
         (p.text, p.hover)
     };
@@ -361,11 +367,6 @@ fn state_chip(ui: &mut Ui, a: &Alert) {
         .show(ui, |ui| {
             ui.add(egui::Label::new(job).selectable(false));
         });
-}
-
-thread_local! {
-    /// The detail panel's section tops this frame (see `section`).
-    static BREAKS: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 thread_local! {
@@ -612,10 +613,10 @@ impl App {
                             not_installed(ui);
                             return;
                         }
-                        if tiles(ui, &d, now) {
+                        if figures(ui, &d, now) {
                             self.selected = app::waiting(&d).1.map(|a| a.id.clone());
                         }
-                        ui.add_space(VGAP - 8.0);
+                        ui.add_space(gap());
                         let w = ui.available_width();
                         if w >= 760.0 {
                             // Two columns that end level (heights are last
@@ -645,11 +646,11 @@ impl App {
                                     Layout::top_down(egui::Align::Min),
                                     |ui| {
                                         if d.limited {
-                                            health(ui, &d, true, extra[1])
+                                            health(ui, &d, extra[1])
                                         } else {
-                                            let _ = health(ui, &d, false, 0.0);
+                                            let _ = health(ui, &d, 0.0);
                                             ui.add_space(gap() - 8.0);
-                                            decoys(ui, &d, extra[1])
+                                            decoys(ui, &d, extra[1], self.selected.is_some())
                                         }
                                     },
                                 );
@@ -661,14 +662,14 @@ impl App {
                             }
                             if d.limited {
                                 ui.add_space(gap() - 8.0);
-                                let _ = decoys(ui, &d, 0.0);
+                                let _ = decoys(ui, &d, 0.0, false);
                             }
                         } else {
                             let _ = self.alerts(ui, &d, now, 0.0);
                             ui.add_space(gap() - 8.0);
-                            let _ = health(ui, &d, false, 0.0);
+                            let _ = health(ui, &d, 0.0);
                             ui.add_space(gap() - 8.0);
-                            let _ = decoys(ui, &d, 0.0);
+                            let _ = decoys(ui, &d, 0.0, false);
                         }
                     });
                 let h = [out.content_size.y - lead, out.inner_rect.height()];
@@ -783,19 +784,24 @@ impl App {
                 let mut review = false;
                 match rec {
                     Some(c) if n == 1 => {
-                        // A short window keeps both buttons and drops the word.
-                        let (label, tip) = if compact() {
-                            (
-                                c.label.to_string(),
-                                format!(
-                                    "Recommended: {}",
-                                    c.hint.trim_start_matches("Recommended. ")
-                                ),
-                            )
+                        // A short window puts the word under the button.
+                        let clicked = if compact() {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                let r = button(ui, I_BLOCK, c.label, true, &c.hint);
+                                ui.vertical_centered(|ui| {
+                                    ui.label(
+                                        RichText::new("Recommended").small().color(Pal::of(ui).dim),
+                                    );
+                                });
+                                r.clicked()
+                            })
+                            .inner
                         } else {
-                            (format!("{} (recommended)", c.label), c.hint.clone())
+                            let label = format!("{} (recommended)", c.label);
+                            button(ui, I_BLOCK, &label, true, &c.hint).clicked()
                         };
-                        if button(ui, I_BLOCK, &label, true, &tip).clicked() {
+                        if clicked {
                             let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
                             let r = self.shared.run_aba(&args, true);
                             self.act(r, None);
@@ -903,13 +909,17 @@ impl App {
                 for a in &d.alerts {
                     self.alert_row(ui, a, now);
                 }
-                ui.label(
-                    RichText::new(
-                        "Select an alert to see what happened and what A Better Antivirus did.",
-                    )
-                    .small()
-                    .color(p.dim),
-                );
+                // Until the first time one is opened.
+                self.picked |= self.selected.is_some();
+                if !self.picked {
+                    ui.label(
+                        RichText::new(
+                            "Select an alert to see what happened and what A Better Antivirus did.",
+                        )
+                        .small()
+                        .color(p.dim),
+                    );
+                }
             }
             pad_to(ui, extra)
         })
@@ -927,10 +937,15 @@ impl App {
                 "Nothing has opened your decoys.",
             );
         } else {
-            // The count is in the header's badge: here, what's waiting.
+            // Both counts from the public summary, so they always agree.
+            let all = match d.alert_count {
+                1 => "1 alert".to_string(),
+                n => format!("{n} alerts"),
+            };
             let title = match d.open_count {
-                0 => "All answered".to_string(),
-                n => format!("{n} needs an administrator"),
+                0 => format!("{all} · all answered"),
+                1 => format!("{all} · 1 needs an administrator"),
+                n => format!("{all} · {n} need an administrator"),
             };
             empty(
                 ui,
@@ -1099,26 +1114,6 @@ impl App {
         });
         ui.label(RichText::new(when).color(p.dim));
         ui.add_space(8.0);
-        // The view ends just above a heading, never through one; when there's
-        // more, a hint says so under it. Headings' places are last frame's.
-        let hint_h = 24.0;
-        let room = ui.available_height();
-        let fits = self.detail_h <= room + 0.5;
-        let view = if fits {
-            room
-        } else {
-            self.detail_breaks
-                .iter()
-                .copied()
-                .filter(|b| *b <= room - hint_h && *b > 80.0)
-                .fold(room - hint_h, |best, b| {
-                    if best == room - hint_h {
-                        b
-                    } else {
-                        best.max(b)
-                    }
-                })
-        };
         // A bar that's always there, so "more below" never hides.
         ui.spacing_mut().scroll = egui::style::ScrollStyle {
             dormant_handle_opacity: 1.0,
@@ -1126,11 +1121,10 @@ impl App {
         };
         let out = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
-            .max_height(view)
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .show(ui, |ui| {
-                let top = ui.min_rect().top();
-                BREAKS.with(|b| b.borrow_mut().clear());
+                // Where the last answer (trusting it, or letting it run) sits.
+                let mut last_choice: Option<egui::Rect> = None;
                 // What happened, in one sentence, then what it means.
                 if !a.summary.is_empty() {
                     ui.label(&a.summary);
@@ -1156,12 +1150,16 @@ impl App {
                     section(ui, "What to do");
                     for c in &choices {
                         let ico = if c.primary { I_BLOCK } else { I_PLAY };
-                        if button_w(ui, ico, c.label, c.primary, &c.hint, w).clicked() {
+                        let b = button_w(ui, ico, c.label, c.primary, &c.hint, w);
+                        if b.clicked() {
                             let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
                             let r = self.shared.run_aba(&args, true);
                             self.act(r, None);
                         }
-                        ui.label(RichText::new(&c.hint).small().color(p.dim));
+                        let hint = ui.label(RichText::new(&c.hint).small().color(p.dim));
+                        if !c.primary {
+                            last_choice = Some(b.rect.union(hint.rect));
+                        }
                         ui.add_space(2.0);
                     }
                 }
@@ -1181,21 +1179,46 @@ impl App {
                         .run_aba(&["report", alerts::short_id(&a.id)], false);
                     self.act(r, None);
                 }
+                if let (true, Some(r)) = (std::mem::take(&mut self.jump), last_choice) {
+                    ui.scroll_to_rect(r, Some(egui::Align::Center));
+                }
                 detail_body(ui, a, p, tc);
-                ui.add_space(16.0);
-                BREAKS.with(|b| b.borrow().iter().map(|y| y - top).collect::<Vec<f32>>())
+                // Room past the end, so the last line clears the fade.
+                ui.add_space(48.0);
+                last_choice
             });
-        let breaks = out.inner;
-        let h = out.content_size.y;
-        if breaks != self.detail_breaks || (h - self.detail_h).abs() > 0.5 {
-            self.detail_breaks = breaks;
-            self.detail_h = h;
-            ui.ctx().request_repaint();
-        }
+        // More below: the last lines fade out instead of being cut.
         let r = out.inner_rect;
         if out.state.clamped_offset().y + r.height() < out.content_size.y - 1.0 {
-            ui.add_space(4.0);
-            ui.label(RichText::new("More below ↓").small().color(p.dim));
+            let fade =
+                egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 48.0), r.right_bottom());
+            let mut mesh = egui::Mesh::default();
+            let clear = p.surface.gamma_multiply(0.0);
+            mesh.colored_vertex(fade.left_top(), clear);
+            mesh.colored_vertex(fade.right_top(), clear);
+            mesh.colored_vertex(fade.left_bottom(), p.surface);
+            mesh.colored_vertex(fade.right_bottom(), p.surface);
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(1, 3, 2);
+            ui.painter().add(Shape::mesh(mesh));
+            // An answer out of sight: say so, and take the reader there.
+            if out.inner.is_some_and(|c| c.bottom() > r.bottom()) {
+                let at = egui::Rect::from_min_max(
+                    egui::pos2(r.left(), r.bottom() - 26.0),
+                    egui::pos2(r.right() - 14.0, r.bottom()),
+                );
+                let link = ui
+                    .put(
+                        at,
+                        egui::Link::new(RichText::new("More options ↓").font(semibold(13.5))),
+                    )
+                    .on_hover_text("Scroll to the other answers");
+                focus_ring(ui, &link, 4);
+                if link.clicked() {
+                    self.jump = true;
+                    ui.ctx().request_repaint();
+                }
+            }
         }
     }
 
@@ -1453,8 +1476,6 @@ fn fit(ui: &Ui, text: &str, font: &FontId) -> String {
 
 fn section(ui: &mut Ui, title: &str) {
     let p = Pal::of(ui);
-    // Where the detail view may end: just above this heading.
-    BREAKS.with(|b| b.borrow_mut().push(ui.cursor().top()));
     ui.add_space(12.0);
     ui.label(
         RichText::new(title.to_uppercase())
@@ -1506,10 +1527,9 @@ fn not_installed(ui: &mut Ui) {
     });
 }
 
-/// The three figures under the hero.
-/// tiles: the figures under the hero; true when the "on hold" one was
-/// clicked (it opens the waiting alert).
-fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
+/// figures: one line of chips under the hero (decoys, programs held, last
+/// check); true when the "on hold" one was clicked (it opens the alert).
+fn figures(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
     let p = Pal::of(ui);
     let st = d.state.as_ref();
     let (healthy, total) = app::bait_counts(st);
@@ -1536,40 +1556,36 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
         .into_iter()
         .filter_map(|(on, w)| on.then_some(w))
         .collect();
-    let items: [(&str, Color32, String, String, &str); 3] = [
+    let hold = match stopped {
+        0 => "None stopped".to_string(),
+        n if waiting => format!("{n} on hold"),
+        n => format!("{n} stopped"),
+    };
+    let hold = if held.is_empty() || stopped == 0 {
+        hold
+    } else {
+        format!("{hold} · {}", held.join(", "))
+    };
+    let items = [
         (
             if baits_ok { I_CHECK } else { I_WARN },
             if baits_ok { p.good } else { p.warn },
-            format!("{healthy}/{total}"),
-            "Decoys in place".into(),
+            format!("{healthy}/{total} decoys"),
             "Fake secrets placed where stealers look. Nothing you use needs them.",
         ),
         (
             I_BLOCK,
             if stopped > 0 { p.info } else { p.dim },
-            match stopped {
-                0 => "None stopped".into(),
-                n if waiting => format!("{n} on hold"),
-                n => format!("{n} stopped"),
-            },
-            if held.is_empty() {
-                "Programs held right now".into()
-            } else if waiting {
-                let who = if d.limited { "an administrator" } else { "you" };
-                format!("{} · waiting for {who}", held.join(" · "))
-            } else {
-                held.join(" · ")
-            },
+            hold,
             "Programs ABA is holding right now: frozen, or with their internet cut.",
         ),
         match iso {
             Some(i) => (
                 I_GLOBE,
                 p.bad,
-                "Isolated".into(),
                 match i.since {
-                    Some(t) => format!("Network cut · since {}", t.format("%H:%M")),
-                    None => "Network cut".into(),
+                    Some(t) => format!("Isolated: network cut since {}", t.format("%H:%M")),
+                    None => "Isolated: network cut".into(),
                 },
                 "ABA cut this PC off the network during an attack.",
             ),
@@ -1577,101 +1593,39 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
                 I_CLOCK,
                 p.dim,
                 st.and_then(|s| s.heartbeat)
-                    .map_or("Never".into(), |t| app::ago(t, now)),
-                "Last checked".into(),
+                    .map_or("Never checked".into(), |t| {
+                        format!("checked {}", app::ago(t, now).to_lowercase())
+                    }),
                 "When ABA's service last reported in.",
             ),
         },
     ];
     let opens = waiting && !d.limited;
     let mut open = false;
-    // A short window with an alert waiting: the hero says it all, so the
-    // figures shrink to one line.
-    if compact() && waiting {
-        let [a, b, c] = &items;
-        let third = if iso.is_some() {
-            c.2.clone()
-        } else {
-            format!("checked {}", c.2.to_lowercase())
-        };
-        let texts = [
-            (a.0, a.1, format!("{} decoys", a.2), a.4),
-            (b.0, b.1, b.2.clone(), b.4),
-            (c.0, c.1, third, c.4),
-        ];
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            for (i, (ico, c, text, tip)) in texts.iter().enumerate() {
-                let r = Frame::new()
-                    .fill(p.surface)
-                    .stroke(Stroke::new(1.0, p.border))
-                    .corner_radius(CornerRadius::same(14))
-                    .inner_margin(Margin::symmetric(12, 5))
-                    .show(ui, |ui| {
-                        ui.label(icon(ico, 13.0, *c));
-                        ui.label(RichText::new(text).font(semibold(13.5)));
-                    })
-                    .response;
-                let r = if i == 1 && opens {
-                    ui.interact(r.rect, ui.make_persistent_id("hold-chip"), Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text("Open the alert waiting for you")
-                } else {
-                    r.on_hover_text(*tip)
-                };
-                open |= r.clicked();
-            }
-        });
-        return open;
-    }
-    let cols = if ui.available_width() >= 480.0 { 3 } else { 1 };
-    let gap = gap();
-    let w = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
-    for row in items.chunks(cols) {
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            for (ico, c, value, label, tip) in row {
-                let hold = std::ptr::eq(value, &items[1].2);
-                ui.allocate_ui_with_layout(
-                    vec2(w, 0.0),
-                    Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        let r = card_m(ui, if compact() { 10 } else { 14 }, |ui| {
-                            ui.horizontal(|ui| {
-                                round_icon(ui, ico, *c, if compact() { 34.0 } else { 38.0 });
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
-                                    let size = if compact() { 18.0 } else { 20.0 };
-                                    ui.label(RichText::new(value).font(semibold(size)));
-                                    // Too long: keep its last part whole ("waiting
-                                    // for you") rather than cut a word.
-                                    let body =
-                                        ui.style().text_styles[&egui::TextStyle::Body].clone();
-                                    let label = if fits(ui, label, &body) {
-                                        label.clone()
-                                    } else {
-                                        let last = label.rsplit(" · ").next().unwrap_or(label);
-                                        fit(ui, last, &body)
-                                    };
-                                    ui.label(RichText::new(label).color(p.dim));
-                                });
-                            });
-                        })
-                        .response;
-                        let r = if hold && opens {
-                            ui.interact(r.rect, ui.make_persistent_id("hold-tile"), Sense::click())
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text("Open the alert waiting for you")
-                        } else {
-                            r.on_hover_text(*tip)
-                        };
-                        focus_ring(ui, &r, 12);
-                        open |= r.clicked();
-                    },
-                );
-            }
-        });
-    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        for (i, (ico, c, text, tip)) in items.iter().enumerate() {
+            let r = Frame::new()
+                .fill(p.surface)
+                .stroke(Stroke::new(1.0, p.border))
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(Margin::symmetric(12, 5))
+                .show(ui, |ui| {
+                    ui.label(icon(ico, 13.0, *c));
+                    ui.label(RichText::new(text).font(semibold(13.5)));
+                })
+                .response;
+            let r = if i == 1 && opens {
+                ui.interact(r.rect, ui.make_persistent_id("hold-chip"), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text("Open the alert waiting for you")
+            } else {
+                r.on_hover_text(*tip)
+            };
+            focus_ring(ui, &r, 14);
+            open |= r.clicked();
+        }
+    });
     open
 }
 
@@ -1679,15 +1633,16 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) -> bool {
 /// without administrator rights: the public summary has no names).
 /// decoys: the card, `extra` taller than its content (to end level with
 /// the card beside it).
-fn decoys(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
+/// `short`: one line, the count only (while an alert's panel is open).
+fn decoys(ui: &mut Ui, d: &StatusData, extra: f32, short: bool) -> f32 {
     card(ui, |ui| {
-        decoys_body(ui, d);
+        decoys_body(ui, d, short);
         pad_to(ui, extra)
     })
     .inner
 }
 
-fn decoys_body(ui: &mut Ui, d: &StatusData) {
+fn decoys_body(ui: &mut Ui, d: &StatusData, short: bool) {
     let p = Pal::of(ui);
     let Some(st) = d.state.as_ref() else { return };
     let mut live: Vec<_> = st
@@ -1700,6 +1655,28 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
     }
     live.sort_by(|a, b| a.name.cmp(&b.name));
     let named = live.iter().all(|b| !b.name.is_empty());
+    if short {
+        let (healthy, total) = app::bait_counts(Some(st));
+        ui.horizontal(|ui| {
+            ui.label(icon(I_BAIT, 15.0, p.dim));
+            card_title(
+                ui,
+                &if healthy == total {
+                    format!("{total} decoys in place")
+                } else {
+                    format!("{healthy} of {total} decoys in place")
+                },
+            );
+        });
+        return;
+    }
+    // Decoys a waiting alert opened stand out.
+    let hit: Vec<&str> = d
+        .alerts
+        .iter()
+        .filter(|a| a.status == "open")
+        .flat_map(|a| a.baits.iter().map(|h| h.name.as_str()))
+        .collect();
     {
         ui.horizontal(|ui| {
             ui.label(icon(I_BAIT, 15.0, p.dim));
@@ -1724,36 +1701,28 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
             return;
         }
         ui.add_space(2.0);
-        // A short window names one and "+N more", which opens the rest.
         let key = ui.make_persistent_id("decoys-all");
         let all_rows = ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(false);
-        let all = !compact() || all_rows;
-        if !all && live.len() > 1 {
-            ui.horizontal_wrapped(|ui| {
-                let font = FontId::proportional(DECOY_TEXT);
-                ui.label(RichText::new(&live[0].name).font(font.clone()));
-                let r = ui
-                    .link(RichText::new(format!("+{} more", live.len() - 1)).font(font))
-                    .on_hover_text("Show every decoy");
-                focus_ring(ui, &r, 4);
-                if r.clicked() {
-                    ui.data_mut(|m| m.insert_temp(key, true));
-                }
-            });
-            return;
-        }
-        // Two rows of names, then "+N more" (which opens the rest).
-        let max_rows = if all_rows { usize::MAX } else { 2 };
+        // One row of names in a short window, two otherwise, then "+N more"
+        // (which opens the rest).
+        let max_rows = match (all_rows, compact()) {
+            (true, _) => usize::MAX,
+            (false, true) => 1,
+            (false, false) => 2,
+        };
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             let mut row = 1;
             for (i, b) in live.iter().enumerate() {
                 let ok = b.status == "ok";
+                let opened = hit.contains(&b.name.as_str());
                 let mut job = egui::text::LayoutJob::default();
-                let mut f =
-                    egui::TextFormat::simple(icon_font(10.5), if ok { p.good } else { p.warn });
+                let mut f = egui::TextFormat::simple(
+                    icon_font(10.5),
+                    if ok && !opened { p.dim } else { p.warn },
+                );
                 f.valign = egui::Align::Center;
-                job.append(if ok { I_CHECK } else { I_WARN }, 0.0, f);
+                job.append(if ok { I_BAIT } else { I_WARN }, 0.0, f);
                 let mut f = egui::TextFormat::simple(FontId::proportional(DECOY_TEXT), p.text);
                 f.valign = egui::Align::Center;
                 job.append(&b.name, 6.0, f);
@@ -1785,14 +1754,18 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
                     row += 1;
                 }
                 Frame::new()
-                    .stroke(Stroke::new(1.0, p.border))
+                    .stroke(Stroke::new(1.0, if opened { p.warn } else { p.border }))
                     .corner_radius(CornerRadius::same(6))
                     .inner_margin(Margin::symmetric(8, 3))
                     .show(ui, |ui| {
                         ui.add(egui::Label::new(galley).selectable(false));
                     })
                     .response
-                    .on_hover_text(if ok { "In place" } else { "Missing or changed" });
+                    .on_hover_text(match (ok, opened) {
+                        (_, true) => "Opened by the program waiting for your decision",
+                        (true, false) => "In place",
+                        (false, false) => "Missing or changed",
+                    });
             }
         });
     }
@@ -1800,7 +1773,7 @@ fn decoys_body(ui: &mut Ui, d: &StatusData) {
 
 /// The health card: each check the service reports, and updates.
 /// health: the card, `extra` taller than its content; returns the padding.
-fn health(ui: &mut Ui, d: &StatusData, roomy: bool, extra: f32) -> f32 {
+fn health(ui: &mut Ui, d: &StatusData, extra: f32) -> f32 {
     let p = Pal::of(ui);
     card(ui, |ui| {
         ui.horizontal(|ui| {
@@ -1851,9 +1824,7 @@ fn health(ui: &mut Ui, d: &StatusData, roomy: bool, extra: f32) -> f32 {
         };
         // The whole line opens the list; it starts open when something's wrong.
         let key = ui.make_persistent_id(("health-open", bad > 0));
-        let open = ui
-            .data(|m| m.get_temp::<bool>(key))
-            .unwrap_or(bad > 0 || roomy);
+        let open = ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(bad > 0);
         let bg = ui.painter().add(Shape::Noop);
         let row = ui.horizontal(|ui| {
             ui.label(icon(ico, 14.0, c));
@@ -1949,10 +1920,9 @@ fn health(ui: &mut Ui, d: &StatusData, roomy: bool, extra: f32) -> f32 {
 /// taller it really got (spacing included), so the caller can take it off.
 fn pad_to(ui: &mut Ui, extra: f32) -> f32 {
     let before = ui.min_rect().bottom();
-    // A real allocation: plain added space at the very end doesn't grow it.
-    let gap = ui.spacing().item_spacing.y;
-    if extra > gap + 0.5 {
-        ui.allocate_space(vec2(0.0, extra - gap));
+    // Grow the card itself (plain added space at the very end doesn't).
+    if extra > 0.5 {
+        ui.expand_to_include_y(before + extra);
     }
     ui.min_rect().bottom() - before
 }
@@ -2000,7 +1970,7 @@ mod tests {
                 ("dim on page", p.dim, p.bg),
                 ("dim on hover", p.dim, p.hover),
                 ("text on selected row", p.text, p.selected),
-                ("button text", p.on_accent, p.accent),
+                ("primary button label", p.on_accent, p.fill),
             ] {
                 let r = ratio(fg, bg);
                 assert!(r >= 4.5, "{name}: {what} is {r:.2}:1");
