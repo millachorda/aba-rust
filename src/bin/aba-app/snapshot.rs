@@ -18,22 +18,12 @@ pub fn run(
     out: &str,
     size: [f32; 2],
     theme: egui::ThemePreference,
-    select: Option<usize>,
+    screen: &str,
 ) -> anyhow::Result<()> {
     let ctx = egui::Context::default();
     ctx.set_theme(theme);
-    let mut app = App::new(&ctx, shared.clone());
-    if let Some(i) = select {
-        app.select(
-            shared
-                .data
-                .lock()
-                .unwrap()
-                .alerts
-                .get(i)
-                .map(|a| a.id.clone()),
-        );
-    }
+    let mut app = App::new(&ctx, shared, Some(true));
+    app.show(screen);
     let mut textures: HashMap<TextureId, (usize, usize, Vec<Color32>)> = HashMap::new();
     let mut last = None;
     // A few passes: fonts load after the first, layouts settle after the next.
