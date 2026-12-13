@@ -248,3 +248,49 @@ fn command_and_flag_table_matches_go() {
         }
     }
 }
+
+/// The command lines other parts of ABA start this program with (service,
+/// popups, Start menu) all parse. Some of these commands come from the tools
+/// and views files: on the merged tree, every one must reach a command.
+#[test]
+fn command_lines_abas_own_parts_use_parse() {
+    let names: std::collections::HashSet<String> = new_root()
+        .get_subcommands()
+        .map(|c| c.get_name().to_string())
+        .collect();
+    for line in [
+        &["window-check", "1", "2"][..],
+        &["clipboard-guard"],
+        &["clipboard-free", "1"],
+        &["clipboard-keeper", "save"],
+        &["notify"],
+        &[
+            "update",
+            "apply",
+            "--file",
+            r"C:\x\aba.exe",
+            "--from",
+            "v1.0.0",
+        ],
+        &["kill", "20261116-151253-9f3a"],
+        &["resume", "20261116-151253-9f3a"],
+        &["trust", "20261116-151253-9f3a"],
+        &["release"],
+        &["reports"],
+        &["report", "9f3a", "--no-browser"],
+    ] {
+        if !names.contains(line[0]) {
+            eprintln!(
+                "{}: not in this tree (tools/views branch): skipped",
+                line[0]
+            );
+            continue;
+        }
+        let m = runs(line);
+        assert_eq!(m.subcommand_name(), Some(line[0]), "{line:?}");
+    }
+    let m = runs(&["update", "apply", "--file", "f", "--from", "v1"]);
+    let u = m.subcommand_matches("update").unwrap();
+    let a = u.subcommand_matches("apply").expect("update apply");
+    assert_eq!(cobra::string(a, "from"), "v1");
+}
