@@ -213,8 +213,8 @@ pub struct App {
     frames: u32,
     /// How wide the hero's buttons were last frame (the text wraps before them).
     hero_buttons_w: f32,
-    /// Last frame's content heights of two cards side by side, to even them.
-    pair_h: [f32; 2],
+    /// Last frame's heights of the two card columns, unpadded, to even them.
+    col_h: [f32; 2],
 }
 
 impl App {
@@ -239,7 +239,7 @@ impl App {
             msg: None,
             frames: 0,
             hero_buttons_w: 360.0,
-            pair_h: [0.0; 2],
+            col_h: [0.0; 2],
         }
     }
 
@@ -314,7 +314,7 @@ fn button_w(ui: &mut Ui, ico: &str, text: &str, primary: bool, tip: &str, w: f32
 const TINT: [f32; 2] = [0.12, 0.14];
 
 /// chip: a small rounded label tinted with its colour.
-fn chip(ui: &mut Ui, text: &str, c: Color32) {
+fn chip(ui: &mut Ui, text: &str, c: Color32) -> Response {
     let dark = ui.visuals().dark_mode;
     Frame::new()
         .fill(c.gamma_multiply(TINT[usize::from(dark)]))
@@ -325,7 +325,8 @@ fn chip(ui: &mut Ui, text: &str, c: Color32) {
                 egui::Label::new(RichText::new(text).font(semibold(11.5)).color(c))
                     .selectable(false),
             );
-        });
+        })
+        .response
 }
 
 /// state_chip: an alert's status, neutral and outlined (colour is kept for
@@ -574,7 +575,10 @@ impl App {
 
         // A short window: less margin above and below, so it all still fits.
         let short = ui.available_height() < 640.0 + 48.0;
-        let m = Margin::symmetric(24, if short { 16 } else { 24 });
+        // A wide window: the content stays 1200 wide, centred.
+        // shortcut: margins are i8, so past ~1450 wide it widens again; centre an inner ui if that matters.
+        let side = ((ui.available_width() - 1200.0) / 2.0).clamp(24.0, 127.0) as i8;
+        let m = Margin::symmetric(side, if short { 16 } else { 24 });
         egui::CentralPanel::default()
             .frame(Frame::new().fill(p.bg).inner_margin(m))
             .show(ui, |ui| {
@@ -597,51 +601,44 @@ impl App {
                         ui.add_space(VGAP - 8.0);
                         let w = ui.available_width();
                         if w >= 760.0 {
-                            let left = (w - gap()) * 0.62;
+                            // Both columns end level, and together reach the
+                            // window's foot, short of leaving a card mostly
+                            // empty. Heights are last frame's, without padding.
+                            let tallest = self.col_h[0].max(self.col_h[1]);
+                            let room = ui.available_height() - 8.0;
+                            let target = tallest.max(room.min(tallest * 1.25));
+                            let extra = [target - self.col_h[0], target - self.col_h[1]];
+                            let left = (w - gap()) * 0.6;
+                            let mut h = [0.0; 2];
                             ui.horizontal_top(|ui| {
                                 ui.spacing_mut().item_spacing.x = gap();
-                                // Without administrator rights the cards are
-                                // short: alerts and health end level, decoys
-                                // go below, full width.
-                                let want = if d.limited {
-                                    self.pair_h[0].max(self.pair_h[1])
-                                } else {
-                                    0.0
-                                };
-                                let mut h = [0.0; 2];
-                                ui.allocate_ui_with_layout(
+                                let r = ui.allocate_ui_with_layout(
                                     vec2(left, 0.0),
                                     Layout::top_down(egui::Align::Min),
-                                    |ui| h[0] = self.alerts(ui, &d, now, want),
+                                    |ui| self.alerts(ui, &d, now, extra[0]),
                                 );
-                                ui.allocate_ui_with_layout(
+                                h[0] = r.response.rect.height() - extra[0].max(0.0);
+                                let r = ui.allocate_ui_with_layout(
                                     vec2(ui.available_width(), 0.0),
                                     Layout::top_down(egui::Align::Min),
                                     |ui| {
-                                        h[1] = health(ui, &d, want);
-                                        if !d.limited {
-                                            ui.add_space(gap() - 8.0);
-                                            decoys(ui, &d);
-                                        }
+                                        health(ui, &d);
+                                        ui.add_space(gap() - 8.0);
+                                        decoys(ui, &d, extra[1]);
                                     },
                                 );
-                                if (h[0] - self.pair_h[0]).abs() + (h[1] - self.pair_h[1]).abs()
-                                    > 0.5
-                                {
-                                    self.pair_h = h;
-                                    ui.ctx().request_repaint();
-                                }
+                                h[1] = r.response.rect.height() - extra[1].max(0.0);
                             });
-                            if d.limited {
-                                ui.add_space(gap() - 8.0);
-                                decoys(ui, &d);
+                            if (h[0] - self.col_h[0]).abs() + (h[1] - self.col_h[1]).abs() > 0.5 {
+                                self.col_h = h;
+                                ui.ctx().request_repaint();
                             }
                         } else {
                             self.alerts(ui, &d, now, 0.0);
                             ui.add_space(gap() - 8.0);
-                            health(ui, &d, 0.0);
+                            health(ui, &d);
                             ui.add_space(gap() - 8.0);
-                            decoys(ui, &d);
+                            decoys(ui, &d, 0.0);
                         }
                     });
             });
@@ -741,24 +738,31 @@ impl App {
                 let mut review = false;
                 match rec {
                     Some(c) if n == 1 => {
-                        let label = format!("{} (recommended)", c.label);
-                        if button(ui, I_BLOCK, &label, true, &c.hint).clicked() {
+                        // A short window keeps both buttons and drops the word.
+                        let (label, tip) = if compact() {
+                            (
+                                c.label.to_string(),
+                                format!(
+                                    "Recommended: {}",
+                                    c.hint.trim_start_matches("Recommended. ")
+                                ),
+                            )
+                        } else {
+                            (format!("{} (recommended)", c.label), c.hint.clone())
+                        };
+                        if button(ui, I_BLOCK, &label, true, &tip).clicked() {
                             let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
                             let r = self.shared.run_aba(&args, true);
                             self.act(r, None);
                         }
-                        // A short window keeps the hero to one line of text;
-                        // the alert's row (with its chevron) opens it there.
-                        if !compact() {
-                            review |= button(
-                                ui,
-                                I_DOC,
-                                "See details",
-                                false,
-                                "What happened, and every answer you can give",
-                            )
-                            .clicked();
-                        }
+                        review |= button(
+                            ui,
+                            I_DOC,
+                            "See details",
+                            false,
+                            "What happened, and every answer you can give",
+                        )
+                        .clicked();
                     }
                     _ => {
                         review |= button(
@@ -823,10 +827,15 @@ impl App {
         }
     }
 
-    /// alerts draws the alerts card at least `want` tall inside; returns how
-    /// tall its content is.
-    fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>, want: f32) -> f32 {
+    /// alerts draws the alerts card, `extra` taller than its content (the
+    /// short limited view sits centred in it).
+    fn alerts(&mut self, ui: &mut Ui, d: &StatusData, now: DateTime<Local>, extra: f32) {
         let p = Pal::of(ui);
+        let above = if d.limited {
+            (extra / 2.0).floor()
+        } else {
+            0.0
+        };
         card(ui, |ui| {
             let top = ui.min_rect().top();
             ui.horizontal(|ui| {
@@ -843,6 +852,7 @@ impl App {
             });
             ui.add_space(4.0);
             if d.limited {
+                ui.add_space(above);
                 self.limited_alerts(ui, d);
             } else if d.alerts.is_empty() {
                 empty(
@@ -864,9 +874,8 @@ impl App {
                     .color(p.dim),
                 );
             }
-            pad_to(ui, top, want)
-        })
-        .inner
+            pad_to(ui, top, extra - above);
+        });
     }
 
     fn limited_alerts(&mut self, ui: &mut Ui, d: &StatusData) {
@@ -890,7 +899,7 @@ impl App {
                     );
                     if d.open_count > 0 {
                         ui.label(
-                            RichText::new(format!("{} needs your decision", d.open_count))
+                            RichText::new(format!("{} needs an administrator", d.open_count))
                                 .color(p.text),
                         );
                     } else {
@@ -898,6 +907,10 @@ impl App {
                     }
                 });
             });
+            ui.label(
+                RichText::new("Alert details appear after you restart as administrator.")
+                    .color(p.dim),
+            );
         }
         // While one waits, the hero has the button (and says why) already.
         if d.open_count == 0
@@ -978,8 +991,15 @@ impl App {
                         }
                     });
                     ui.add_space(4.0);
-                    let meta = format!("{}  ·  {what}", a.exe_name());
-                    let meta = fit(ui, &meta, &FontId::proportional(13.5));
+                    // Tight: drop the decoy, then shorten the program; never
+                    // a word cut in half (the row's tooltip has it all).
+                    let font = FontId::proportional(13.5);
+                    let full = format!("{}  ·  {what}", a.exe_name());
+                    let meta = if what.is_empty() || fits(ui, &full, &font) {
+                        full
+                    } else {
+                        fit(ui, &a.exe_name(), &font)
+                    };
                     ui.add(
                         egui::Label::new(RichText::new(meta).size(13.5).color(p.dim))
                             .selectable(false),
@@ -1003,10 +1023,12 @@ impl App {
         let r = ui
             .interact(rect, id, Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        let r = match a.time {
-            Some(t) => r.on_hover_text(t.format("%A %-d %B %Y, %H:%M:%S").to_string()),
-            None => r,
-        };
+        let names: Vec<&str> = a.baits.iter().map(|b| b.name.as_str()).collect();
+        let mut tip = format!("{}\n{} opened {}", a.title, a.exe_name(), names.join(", "));
+        if let Some(t) = a.time {
+            tip += &format!("\n{}", t.format("%A %-d %B %Y, %H:%M:%S"));
+        }
+        let r = r.on_hover_text(tip);
         focus_ring(ui, &r, 8);
         if r.clicked() {
             self.selected = if is_sel { None } else { Some(a.id.clone()) };
@@ -1022,7 +1044,11 @@ impl App {
             chip(ui, app::tier_word(&a.tier), tc);
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 let r = ui
-                    .add(egui::Button::new(icon(I_CROSS, 12.0, p.dim)).frame(false))
+                    .add(
+                        egui::Button::new(icon(I_CROSS, 14.0, p.text))
+                            .frame(false)
+                            .min_size(vec2(32.0, 32.0)),
+                    )
                     .on_hover_text("Close (Esc)");
                 focus_ring(ui, &r, 4);
                 if r.clicked() {
@@ -1098,13 +1124,13 @@ impl App {
                 }
                 detail_body(ui, a, p, tc);
                 // Room past the end, so the last line clears the fade.
-                ui.add_space(32.0);
+                ui.add_space(48.0);
             });
         // More below: the last lines fade out instead of being cut.
         let r = out.inner_rect;
         if out.state.clamped_offset().y + r.height() < out.content_size.y - 1.0 {
             let fade =
-                egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 24.0), r.right_bottom());
+                egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 40.0), r.right_bottom());
             let mut mesh = egui::Mesh::default();
             let clear = p.surface.gamma_multiply(0.0);
             mesh.colored_vertex(fade.left_top(), clear);
@@ -1215,7 +1241,12 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
             ui.horizontal(|ui| {
                 ui.label(icon(I_BAIT, 13.0, tc));
                 ui.label(RichText::new(&h.name).font(semibold(14.5)));
-                ui.label(RichText::new(&h.access).small().color(p.dim));
+                let how = if h.access.is_empty() {
+                    "opened"
+                } else {
+                    h.access.as_str()
+                };
+                ui.label(RichText::new(format!("— {how} by {}", a.exe_name())).color(p.dim));
             });
             path_label(ui, &h.path, true);
         }
@@ -1317,6 +1348,16 @@ fn hang(ui: &mut Ui, mark: RichText, text: RichText) {
     });
 }
 
+/// fits: whether text fits in the width left on this line.
+fn fits(ui: &Ui, text: &str, font: &FontId) -> bool {
+    let w = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE)
+        .size()
+        .x;
+    w <= ui.available_size_before_wrap().x
+}
+
 /// fit: text cut to the width left, with one "…" (never ".…" or "...").
 fn fit(ui: &Ui, text: &str, font: &FontId) -> String {
     let max = ui.available_size_before_wrap().x;
@@ -1329,9 +1370,14 @@ fn fit(ui: &Ui, text: &str, font: &FontId) -> String {
     if width(text) <= max {
         return text.to_string();
     }
+    // Whole words when there are any; one long name is cut where it must.
+    let words = text.contains(' ');
     let mut cut: Vec<char> = text.chars().collect();
     while !cut.is_empty() {
         cut.pop();
+        if words && cut.last().is_some_and(|c| *c != ' ') {
+            continue;
+        }
         let head: String = cut.iter().collect();
         let head = head.trim_end_matches(['.', ' ', '·', ',']);
         let t = format!("{head}…");
@@ -1418,7 +1464,8 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
     };
     let iso = st.and_then(|s| s.isolation.as_ref());
     let baits_ok = total > 0 && healthy == total;
-    let held: Vec<&str> = [(frozen > 0, "frozen"), (cut > 0, "internet cut")]
+    let waiting = app::waiting(d).0 > 0;
+    let held: Vec<&str> = [(frozen > 0, "frozen"), (cut > 0, "offline")]
         .into_iter()
         .filter_map(|(on, w)| on.then_some(w))
         .collect();
@@ -1435,10 +1482,15 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
             if stopped > 0 { p.info } else { p.dim },
             match stopped {
                 0 => "None stopped".into(),
+                n if waiting => format!("{n} on hold"),
                 n => format!("{n} stopped"),
             },
             if held.is_empty() {
                 "Programs held right now".into()
+            } else if waiting && !compact() {
+                format!("{} · waiting for you", held.join(" · "))
+            } else if waiting {
+                "waiting for you".into()
             } else {
                 held.join(" · ")
             },
@@ -1500,7 +1552,17 @@ fn tiles(ui: &mut Ui, d: &StatusData, now: DateTime<Local>) {
 
 /// The decoys card: every decoy file ABA watches, by name (a count only
 /// without administrator rights: the public summary has no names).
-fn decoys(ui: &mut Ui, d: &StatusData) {
+/// decoys: the card, `extra` taller than its content (to end level with
+/// the card beside it).
+fn decoys(ui: &mut Ui, d: &StatusData, extra: f32) {
+    card(ui, |ui| {
+        let top = ui.min_rect().top();
+        decoys_body(ui, d);
+        pad_to(ui, top, extra)
+    });
+}
+
+fn decoys_body(ui: &mut Ui, d: &StatusData) {
     let p = Pal::of(ui);
     let Some(st) = d.state.as_ref() else { return };
     let mut live: Vec<_> = st
@@ -1513,13 +1575,14 @@ fn decoys(ui: &mut Ui, d: &StatusData) {
     }
     live.sort_by(|a, b| a.name.cmp(&b.name));
     let named = live.iter().all(|b| !b.name.is_empty());
-    card(ui, |ui| {
+    {
         ui.horizontal(|ui| {
             ui.label(icon(I_BAIT, 15.0, p.dim));
             card_title(ui, "Decoys");
             chip(ui, &live.len().to_string(), p.dim);
             if !named {
-                chip(ui, "Names hidden", p.dim);
+                chip(ui, "Names hidden", p.dim)
+                    .on_hover_text("Shown after restarting as administrator");
             }
         });
         ui.add(
@@ -1581,15 +1644,14 @@ fn decoys(ui: &mut Ui, d: &StatusData) {
                     .on_hover_text(if ok { "In place" } else { "Missing or changed" });
             }
         });
-    });
+    }
 }
 
 /// The health card: each check the service reports, and updates.
-/// health: like alerts, at least `want` tall inside; returns its content height.
-fn health(ui: &mut Ui, d: &StatusData, want: f32) -> f32 {
+/// The health card: each check the service reports, and updates.
+fn health(ui: &mut Ui, d: &StatusData) {
     let p = Pal::of(ui);
     card(ui, |ui| {
-        let top = ui.min_rect().top();
         ui.horizontal(|ui| {
             ui.label(icon(I_GEAR, 15.0, p.dim));
             card_title(ui, "Health");
@@ -1609,13 +1671,14 @@ fn health(ui: &mut Ui, d: &StatusData, want: f32) -> f32 {
             }
         }
         let bad = rows.iter().filter(|r| !r.0).count();
+        let n = rows.len();
         let (ico, c, head) = if bad == 0 {
-            (I_CHECK, p.good, format!("All {} parts working", rows.len()))
+            (I_CHECK, p.good, format!("Protection working ({n} of {n})"))
         } else {
             (
                 I_WARN,
                 p.warn,
-                format!("{bad} of {} parts need attention", rows.len()),
+                format!("Protection needs attention ({} of {n} working)", n - bad),
             )
         };
         // The whole line opens the list; it starts open when something's wrong.
@@ -1692,25 +1755,24 @@ fn health(ui: &mut Ui, d: &StatusData, want: f32) -> f32 {
             ui.label(RichText::new("Automatic updates").font(semibold(14.5)));
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 let text = match (auto, updated) {
-                    (true, Some(t)) => format!("On · updated {}", app::ago(t, Local::now())),
+                    (true, Some(t)) => {
+                        format!("On · updated {}", app::ago(t, Local::now()).to_lowercase())
+                    }
                     (true, None) => "On".into(),
                     _ => "Off".into(),
                 };
                 ui.label(RichText::new(text).color(if auto { p.good } else { p.dim }));
             });
         });
-        pad_to(ui, top, want)
-    })
-    .inner
+    });
 }
 
-/// pad_to: space at the end of a card so its content is `want` tall; returns
-/// the height it had without it.
-fn pad_to(ui: &mut Ui, top: f32, want: f32) -> f32 {
+/// pad_to: make a card's content `extra` taller than it is; returns the
+/// height it has without that.
+fn pad_to(ui: &mut Ui, top: f32, extra: f32) -> f32 {
     let h = ui.min_rect().bottom() - top;
-    let extra = want - h - ui.spacing().item_spacing.y;
-    if extra > 0.0 {
-        ui.add_space(extra);
+    if extra > 0.5 {
+        ui.set_min_height(h + extra);
     }
     h
 }

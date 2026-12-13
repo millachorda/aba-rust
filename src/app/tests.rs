@@ -95,11 +95,12 @@ fn badge_when_nothing_could_be_read() {
 #[test]
 fn ago_counts_seconds_then_minutes() {
     let now = Local::now();
-    assert_eq!(ago(now - Duration::seconds(3), now), "3 s ago");
+    assert_eq!(ago(now - Duration::seconds(3), now), "Just now");
+    assert_eq!(ago(now - Duration::seconds(12), now), "12 sec ago");
     assert_eq!(ago(now - Duration::seconds(125), now), "2 min ago");
     assert_eq!(ago(now - Duration::hours(5), now), "5 h ago");
     assert_eq!(ago(now - Duration::days(4), now), "4 days ago");
-    assert_eq!(ago(now + Duration::seconds(2), now), "0 s ago");
+    assert_eq!(ago(now + Duration::seconds(2), now), "Just now");
 }
 
 #[test]

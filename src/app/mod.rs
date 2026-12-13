@@ -276,14 +276,14 @@ pub fn choices(a: &Alert) -> Vec<Choice> {
         };
         let mine = if crate::trust::one_click(a) {
             c(
-                "I trust this program",
+                "Always trust this program",
                 "Unfreeze it, give its internet back, and stop alerting when it opens these decoys, from now on.",
                 "trust",
                 false,
             )
         } else {
             c(
-                "I trust this program",
+                "Let it run this time",
                 "Unfreeze it and give its internet back, this time only.",
                 "resume",
                 false,
@@ -303,12 +303,13 @@ pub fn choices(a: &Alert) -> Vec<Choice> {
         return vec![];
     }
     let (_, why) = crate::trust::rule(a);
-    let hint = if why.is_empty() {
-        "Stop alerting when it opens these decoys, from now on.".to_string()
+    if why.is_empty() {
+        let hint = "Stop alerting when it opens these decoys, from now on.";
+        vec![c("Always trust this program", hint, "trust", false)]
     } else {
-        format!("Marks this alert answered, this time only: {why}.")
-    };
-    vec![c("I trust this program", &hint, "trust", false)]
+        let hint = format!("Marks this alert answered, this time only: {why}.");
+        vec![c("Let it run this time", &hint, "trust", false)]
+    }
 }
 
 /// reassurance: what the alert means for the real secrets, each line with
@@ -377,7 +378,8 @@ pub fn held(frozen: bool, offline: bool) -> &'static str {
 pub fn ago(t: DateTime<Local>, now: DateTime<Local>) -> String {
     let s = (now - t).num_seconds().max(0);
     match s {
-        0..60 => format!("{s} s ago"),
+        0..10 => "Just now".into(),
+        10..60 => format!("{s} sec ago"),
         60..3600 => format!("{} min ago", s / 60),
         3600..172_800 => format!("{} h ago", s / 3600),
         _ => format!("{} days ago", s / 86_400),
