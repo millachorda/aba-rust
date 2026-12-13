@@ -312,6 +312,31 @@ fn chip(ui: &mut Ui, text: &str, c: Color32) {
         });
 }
 
+/// state_chip: an alert's status, neutral and outlined (colour is kept for
+/// severity), with an icon so it doesn't rely on colour at all.
+fn state_chip(ui: &mut Ui, status: &str) {
+    let p = Pal::of(ui);
+    let ico = match status {
+        "open" => I_CLOCK,
+        alerts::STATUS_NOTED => I_INFO,
+        _ => I_CHECK,
+    };
+    let mut job = egui::text::LayoutJob::default();
+    let mut f = egui::TextFormat::simple(icon_font(10.5), p.dim);
+    f.valign = egui::Align::Center;
+    job.append(ico, 0.0, f);
+    let mut f = egui::TextFormat::simple(semibold(11.5), p.text);
+    f.valign = egui::Align::Center;
+    job.append(app::state_word(status), 5.0, f);
+    Frame::new()
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(CornerRadius::same(9))
+        .inner_margin(Margin::symmetric(7, 1))
+        .show(ui, |ui| {
+            ui.add(egui::Label::new(job).selectable(false));
+        });
+}
+
 thread_local! {
     /// A short window (900x600 and the like): tighter spacing so the page fits
     /// without scrolling. Set once per frame from the space the page gets.
@@ -708,8 +733,13 @@ impl App {
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 card_title(ui, "Recent alerts");
-                if !d.limited && !d.alerts.is_empty() {
-                    chip(ui, &d.alerts.len().to_string(), p.dim);
+                let n = if d.limited {
+                    d.alert_count
+                } else {
+                    d.alerts.len()
+                };
+                if n > 0 {
+                    chip(ui, &n.to_string(), p.dim);
                 }
             });
             ui.add_space(4.0);
@@ -721,7 +751,7 @@ impl App {
                     I_CHECK,
                     p.good,
                     "No alerts — all quiet",
-                    "Nothing has touched your baits.",
+                    "Nothing has opened your decoys.",
                 );
             } else {
                 for a in &d.alerts {
@@ -746,7 +776,7 @@ impl App {
                 I_CHECK,
                 p.good,
                 "No alerts — all quiet",
-                "Nothing has touched your baits.",
+                "Nothing has opened your decoys.",
             );
         } else {
             ui.horizontal(|ui| {
@@ -778,7 +808,7 @@ impl App {
             ui,
             icon(I_INFO, 13.0, p.dim),
             RichText::new(
-                "Which program touched which bait is shown to administrators only: a stealer running as you could read it too.",
+                "For your safety, only an administrator can see which program did this.",
             )
             .color(p.dim),
         );
@@ -787,7 +817,7 @@ impl App {
             ui,
             I_ADMIN,
             "See details (administrator)",
-            false,
+            d.open_count > 0,
             "Opens `aba alerts` in an administrator window",
         )
         .clicked()
@@ -851,12 +881,7 @@ impl App {
                 });
                 ui.horizontal(|ui| {
                     chip(ui, app::tier_word(&a.tier), tc);
-                    let (s, c) = match a.status.as_str() {
-                        "resolved" => ("Resolved", p.good),
-                        alerts::STATUS_NOTED => ("Noted", p.dim),
-                        _ => ("Open", p.warn),
-                    };
-                    chip(ui, s, c);
+                    state_chip(ui, &a.status);
                     let what = a.baits.first().map_or(String::new(), |h| {
                         if a.baits.len() > 1 {
                             format!("{} +{} more", h.name, a.baits.len() - 1)
@@ -1046,7 +1071,7 @@ fn detail_body(ui: &mut Ui, a: &Alert, p: Pal, tc: Color32) {
         }
     }
     if !a.baits.is_empty() {
-        section(ui, "Baits touched");
+        section(ui, "Decoys opened");
         for h in &a.baits {
             ui.horizontal(|ui| {
                 ui.label(icon(I_BAIT, 13.0, tc));
@@ -1156,6 +1181,7 @@ fn tiles(ui: &mut Ui, d: &StatusData) {
     let st = d.state.as_ref();
     let (healthy, total) = app::bait_counts(st);
     let frozen = st.map_or(0, |s| s.frozen.len());
+    let review = app::waiting(d).0;
     let blocked = st.map_or(0, |s| s.blocked.len());
     let iso = st.and_then(|s| s.isolation.as_ref());
     let baits_ok = total > 0 && healthy == total;
@@ -1164,33 +1190,42 @@ fn tiles(ui: &mut Ui, d: &StatusData) {
             if baits_ok { I_CHECK } else { I_WARN },
             if baits_ok { p.good } else { p.warn },
             format!("{healthy}/{total}"),
-            "Baits healthy".into(),
+            "Decoys in place".into(),
             "Fake passwords and wallets ABA watches. Only a stealer opens them.",
         ),
         (
             I_PAUSE,
             if frozen > 0 { p.warn } else { p.dim },
             frozen.to_string(),
-            "Frozen".into(),
-            "Processes ABA froze in place after they touched a bait.",
+            "Frozen now".into(),
+            "Programs ABA is holding frozen right now, after they opened a decoy.",
         ),
         (
             I_BLOCK,
             if blocked > 0 { p.warn } else { p.dim },
             blocked.to_string(),
-            "Blocked".into(),
-            "Programs ABA cut off from the internet.",
+            "Blocked now".into(),
+            "Programs ABA is keeping off the internet right now.",
         ),
-        (
-            I_GLOBE,
-            if iso.is_some() { p.bad } else { p.good },
-            if iso.is_some() { "Isolated" } else { "Online" }.into(),
-            match iso.and_then(|i| i.since) {
-                Some(t) => format!("Network · since {}", t.format("%H:%M")),
-                None => "Network".into(),
-            },
-            "Whether ABA has cut this PC off the network during an attack.",
-        ),
+        match iso {
+            Some(i) => (
+                I_GLOBE,
+                p.bad,
+                "Isolated".into(),
+                match i.since {
+                    Some(t) => format!("Network cut · since {}", t.format("%H:%M")),
+                    None => "Network cut".into(),
+                },
+                "ABA cut this PC off the network during an attack.",
+            ),
+            None => (
+                if review > 0 { I_WARN } else { I_CHECK },
+                if review > 0 { p.warn } else { p.good },
+                review.to_string(),
+                "Need your decision".into(),
+                "Alerts waiting for your answer.",
+            ),
+        },
     ];
     let cols = if ui.available_width() >= 640.0 { 4 } else { 2 };
     let gap = gap();
