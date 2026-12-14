@@ -80,7 +80,10 @@ impl Server {
     /// and every minute.
     pub(super) fn net_shield(self: &Arc<Self>, cfg: &Config) {
         let c = &cfg.net_shield;
-        if c.on {
+        if c.on && !c.categories.is_empty() {
+            // Go's listener is already up here (the miner trap's step starts
+            // it); without it the self check below would fail and be cached.
+            self.dns_listen(true);
             ns::conflict(); // warms its cache outside the lock, as Go
         }
         let mut g = shield();

@@ -153,3 +153,45 @@ pub fn public_suffix(name: &str) -> &str {
     }
     best
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_names() {
+        assert!(valid_name("a.b"));
+        assert!(valid_name("x_y.example.com"));
+        assert!(!valid_name("ab"));
+        assert!(!valid_name("example"));
+        assert!(!valid_name("-a.example.com"));
+        assert!(!valid_name("a-.example.com"));
+        assert!(!valid_name("1.2.3.4"));
+        assert!(!valid_name("Example.com"));
+        assert!(!valid_name("a..com"));
+        let long = format!("{}.com", vec!["a".repeat(63); 4].join("."));
+        assert!(long.len() > 253 && !valid_name(&long));
+        let ok = format!("{}.com", vec!["a".repeat(62); 3].join("."));
+        assert!(ok.len() <= 253 && valid_name(&ok));
+        assert!(!valid_name(&format!("{}.com", "a".repeat(64))));
+    }
+
+    #[test]
+    fn line_names() {
+        let n = |s: &str| line_name(s.as_bytes());
+        assert_eq!(n("||Ads.Example.com^"), ("ads.example.com".into(), true));
+        assert_eq!(
+            n("0.0.0.0 bad.example.com # tracker"),
+            ("bad.example.com".into(), true)
+        );
+        assert_eq!(
+            n("127.0.0.1\tbad.example.com"),
+            ("bad.example.com".into(), true)
+        );
+        assert_eq!(n("0.0.0.0 localhost"), (String::new(), true));
+        assert_eq!(n("0.0.0.0 "), (String::new(), false));
+        assert_eq!(n("*.example.org"), ("example.org".into(), true));
+        assert_eq!(n("example.net."), ("example.net".into(), true));
+        assert!(!n("not a name").1);
+    }
+}

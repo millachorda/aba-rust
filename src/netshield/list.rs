@@ -433,6 +433,10 @@ fn fetch_from(raw: &str, src: &Source, prev: &SourceState) -> anyhow::Result<Fet
         }
         Err(e) => bail!("{host}: {e}"),
     };
+    // Go's CheckRedirect refuses to leave HTTPS.
+    if !resp.get_url().starts_with("https://") {
+        bail!("{host}: refusing a redirect away from HTTPS");
+    }
     struct Tee<R> {
         r: R,
         h: Sha256,

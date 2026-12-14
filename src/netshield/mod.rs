@@ -270,6 +270,7 @@ mod tests {
         assert_eq!(set.len(), 2);
         assert_eq!(missing, vec!["hagezi-fake"]);
         assert!(lists_stamp(&["malware".to_string()]).starts_with("hagezi-tif 64 "));
+        assert_eq!(netshield_dir(), d.to_string_lossy()); // remove_lists deletes this folder
         let mut v = Stats::new().snapshot();
         v.answered = 7;
         save_stats(&v).unwrap();
