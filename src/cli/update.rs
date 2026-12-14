@@ -45,7 +45,10 @@ pub(super) fn run(name: &str, m: &ArgMatches) -> Option<anyhow::Result<()>> {
     Some(match m.subcommand() {
         Some(("apply", sm)) => apply(&cobra::string(sm, "file"), &cobra::string(sm, "from")),
         Some((sub @ ("auto" | "channel"), sm)) => super::closed::run_update_sub(sub, sm),
-        _ => run_update(cobra::boolean(m, "check"), cobra::boolean(m, "yes")),
+        _ => run_update(
+            cobra::boolean(m, "check"),
+            cobra::boolean(m, "yes") || super::json::yes(),
+        ),
     })
 }
 

@@ -395,7 +395,7 @@ pub fn prepare(kind: &str, id: &str, arg: &str, ex: &Exists) -> Result<Prepared,
                 _ => Err(format!("{kind} takes once or nothing, not {}", q(arg))),
             }
         }
-        "agents" | "miners" | "install" | "recorder" | "clipboard" | "auto-update" => {
+        "agents" | "miners" | "instant" | "recorder" | "clipboard" | "auto-update" => {
             if !on_off(arg) {
                 return Err(format!("{kind} takes on or off, not {}", q(arg)));
             }
@@ -782,13 +782,189 @@ pub fn parse_site(s: &str) -> Result<String, String> {
     Ok(host)
 }
 
+/// Accepted actions and the arguments they give (tests here and the CLI's).
+#[cfg(test)]
+pub(crate) fn samples() -> Vec<(String, String, String, Vec<String>)> {
+    const A: &str = "20260101-120000-abcd";
+    const STEP: &str = "0123456789ab";
+    const DIG: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let cases: &[(&str, &str, &str, &[&str])] = &[
+        ("test", "", "", &["test"]),
+        ("kill", A, "", &["kill", "--", A]),
+        ("resume", A, "", &["resume", "--", A]),
+        ("trust", A, "", &["trust", "--", A]),
+        ("trust", A, "once", &["trust", "--once", "--", A]),
+        ("agents", "", "on", &["agents", "on"]),
+        ("miners", "", "off", &["miners", "off"]),
+        ("instant", "", "on", &["instant", "on"]),
+        ("recorder", "", "on", &["recorder", "on"]),
+        ("clipboard", "", "off", &["clipboard", "off"]),
+        ("auto-update", "", "on", &["update", "auto", "on"]),
+        ("preset", "", "strict", &["preset", "strict"]),
+        ("update", "", "", &["update"]),
+        ("release", "", "", &["release"]),
+        ("release", A, "", &["release", "--", A]),
+        ("bait-show", "aws", "", &["bait", "show", "--", "aws"]),
+        ("phone-test", "", "", &["phone", "test"]),
+        ("update-check", "", "", &["update", "--check"]),
+        ("update-channel", "", "beta", &["update", "channel", "beta"]),
+        ("undo", "", "on", &["undo", "on"]),
+        ("recent", "", "off", &["recent", "off"]),
+        ("doctor", "", "", &["doctor"]),
+        ("doctor-fix", "", "", &["doctor", "--fix"]),
+        ("undo-now", "", "", &["undo", "now"]),
+        ("bait-add", "aws", "", &["bait", "add", "--", "aws"]),
+        (
+            "bait-add-file",
+            "",
+            r"D:\Docs\wallet.txt",
+            &["bait", "add", "--file", "--", r"D:\Docs\wallet.txt"],
+        ),
+        ("bait-remove", "aws", "", &["bait", "remove", "--", "aws"]),
+        ("bait-replant", "aws", "", &["bait", "replant", "--", "aws"]),
+        ("bait-rename", "", "", &["bait", "rename"]),
+        ("uninstall", "", "", &["uninstall", "--from-app"]),
+        (
+            "uninstall",
+            "",
+            "purge",
+            &["uninstall", "--purge", "--from-app"],
+        ),
+        (
+            "responses",
+            "",
+            r#"{"warn":["freeze"],"critical":["freeze","isolate"]}"#,
+            &[
+                "preset",
+                "custom",
+                "--warn=freeze",
+                "--critical=freeze,isolate",
+            ],
+        ),
+        ("step-done", A, STEP, &["alerts", "done", "--", A, STEP]),
+        (
+            "step-undo",
+            A,
+            STEP,
+            &["alerts", "done", "--undo", "--", A, STEP],
+        ),
+        ("canary-on", "", r#"{"email":"a@b.com"}"#, &["canary", "on"]),
+        ("netshield", "", "on", &["netshield", "on"]),
+        ("phone-off", "", "", &["phone", "off"]),
+        (
+            "phone-set",
+            "",
+            r#"{"kind":"ntfy","ntfy":{"server":"","topic":"abc"},"minTier":"warn"}"#,
+            &["phone", "set"],
+        ),
+        ("phone-tier", "", "info", &["phone", "tier", "info"]),
+        ("undo-every", "", "8", &["undo", "set", "--every=8h"]),
+        ("undo-keep", "", "7", &["undo", "set", "--keep=7d"]),
+        ("undo-cap", "", "5", &["undo", "set", "--cap=5"]),
+        ("tray", "", "off", &["tray", "off"]),
+        ("open-at-startup", "", "on", &["open-at-startup", "on"]),
+        ("weekly-summary", "", "on", &["phone", "weekly", "on"]),
+        (
+            "ignore-add",
+            "",
+            r#"{"path":"C:\\Tools\\*\\backup.exe","signer":"Acme","note":"mine","allowTricks":true}"#,
+            &[
+                "ignore",
+                "add",
+                "--signer=Acme",
+                "--note=mine",
+                "--allow-tricks",
+                "--",
+                r"C:\Tools\*\backup.exe",
+            ],
+        ),
+        ("ignore-remove", STEP, "", &["ignore", "remove", "--", STEP]),
+        ("learn-days", "", "0", &["learn", "--days=0"]),
+        ("learn-days", "", "30", &["learn", "--days=30"]),
+        (
+            "learn-trust",
+            "",
+            STEP,
+            &["learn", &format!("--trust={STEP}")],
+        ),
+        ("alert-json", A, "", &["alerts", "json", "--", A]),
+        ("export-ioc", A, "", &["export-ioc", "--downloads", "--", A]),
+        ("autopsy-now", A, "", &["autopsy", "--now", "--", A]),
+        ("bot-report", A, "3", &["ioc", "bot-report", "--", A, "3"]),
+        (
+            "webhook-delete",
+            A,
+            "999",
+            &["ioc", "webhook-delete", "--", A, "999"],
+        ),
+        ("miners-test", "", "", &["miners", "test"]),
+        ("clipboard-test", "", "", &["clipboard", "test"]),
+        (
+            "clipboard-key",
+            "0x0123456789abcdef0123456789abcdef01234567",
+            "",
+            &[
+                "clipboard",
+                "key",
+                "--",
+                "0x0123456789abcdef0123456789abcdef01234567",
+            ],
+        ),
+        ("undo-preview", A, "", &["undo", "preview", "--", A]),
+        (
+            "undo-restore",
+            A,
+            DIG,
+            &["undo", "restore", &format!("--plan={DIG}"), "--", A],
+        ),
+        (
+            "undo-restore",
+            A,
+            &format!("{DIG},unsure"),
+            &[
+                "undo",
+                "restore",
+                &format!("--plan={DIG}"),
+                "--unsure",
+                "--",
+                A,
+            ],
+        ),
+        (
+            "netshield-list",
+            "ads",
+            "off",
+            &["netshield", "lists", "--", "ads", "off"],
+        ),
+        ("netshield-pause", "", "60", &["netshield", "pause", "60"]),
+        ("netshield-pause", "", "off", &["netshield", "pause", "off"]),
+        ("netshield-forget", "", "", &["netshield", "forget"]),
+        ("netshield-update", "", "", &["netshield", "update"]),
+        (
+            "netshield-allow",
+            "",
+            "https://Example.com/x",
+            &["netshield", "allow", "--", "example.com"],
+        ),
+        (
+            "netshield-unallow",
+            "",
+            "example.com",
+            &["netshield", "unallow", "--", "example.com"],
+        ),
+    ];
+    cases
+        .iter()
+        .map(|(k, i, a, w)| (k.to_string(), i.to_string(), a.to_string(), sv(w)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const A: &str = "20260101-120000-abcd";
     const STEP: &str = "0123456789ab";
-    const DIG: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     fn all() -> Exists {
         Exists {
@@ -812,173 +988,8 @@ mod tests {
 
     #[test]
     fn accepted() {
-        let cases: &[(&str, &str, &str, &[&str])] = &[
-            ("test", "", "", &["test"]),
-            ("kill", A, "", &["kill", "--", A]),
-            ("resume", A, "", &["resume", "--", A]),
-            ("trust", A, "", &["trust", "--", A]),
-            ("trust", A, "once", &["trust", "--once", "--", A]),
-            ("agents", "", "on", &["agents", "on"]),
-            ("miners", "", "off", &["miners", "off"]),
-            ("install", "", "on", &["install", "on"]),
-            ("recorder", "", "on", &["recorder", "on"]),
-            ("clipboard", "", "off", &["clipboard", "off"]),
-            ("auto-update", "", "on", &["update", "auto", "on"]),
-            ("preset", "", "strict", &["preset", "strict"]),
-            ("update", "", "", &["update"]),
-            ("release", "", "", &["release"]),
-            ("release", A, "", &["release", "--", A]),
-            ("bait-show", "aws", "", &["bait", "show", "--", "aws"]),
-            ("phone-test", "", "", &["phone", "test"]),
-            ("update-check", "", "", &["update", "--check"]),
-            ("update-channel", "", "beta", &["update", "channel", "beta"]),
-            ("undo", "", "on", &["undo", "on"]),
-            ("recent", "", "off", &["recent", "off"]),
-            ("doctor", "", "", &["doctor"]),
-            ("doctor-fix", "", "", &["doctor", "--fix"]),
-            ("undo-now", "", "", &["undo", "now"]),
-            ("bait-add", "aws", "", &["bait", "add", "--", "aws"]),
-            (
-                "bait-add-file",
-                "",
-                r"D:\Docs\wallet.txt",
-                &["bait", "add", "--file", "--", r"D:\Docs\wallet.txt"],
-            ),
-            ("bait-remove", "aws", "", &["bait", "remove", "--", "aws"]),
-            ("bait-replant", "aws", "", &["bait", "replant", "--", "aws"]),
-            ("bait-rename", "", "", &["bait", "rename"]),
-            ("uninstall", "", "", &["uninstall", "--from-app"]),
-            (
-                "uninstall",
-                "",
-                "purge",
-                &["uninstall", "--purge", "--from-app"],
-            ),
-            (
-                "responses",
-                "",
-                r#"{"warn":["freeze"],"critical":["freeze","isolate"]}"#,
-                &[
-                    "preset",
-                    "custom",
-                    "--warn=freeze",
-                    "--critical=freeze,isolate",
-                ],
-            ),
-            ("step-done", A, STEP, &["alerts", "done", "--", A, STEP]),
-            (
-                "step-undo",
-                A,
-                STEP,
-                &["alerts", "done", "--undo", "--", A, STEP],
-            ),
-            ("canary-on", "", r#"{"email":"a@b.com"}"#, &["canary", "on"]),
-            ("netshield", "", "on", &["netshield", "on"]),
-            ("phone-off", "", "", &["phone", "off"]),
-            (
-                "phone-set",
-                "",
-                r#"{"kind":"ntfy","ntfy":{"server":"","topic":"abc"},"minTier":"warn"}"#,
-                &["phone", "set"],
-            ),
-            ("phone-tier", "", "info", &["phone", "tier", "info"]),
-            ("undo-every", "", "8", &["undo", "set", "--every=8h"]),
-            ("undo-keep", "", "7", &["undo", "set", "--keep=7d"]),
-            ("undo-cap", "", "5", &["undo", "set", "--cap=5"]),
-            ("tray", "", "off", &["tray", "off"]),
-            ("open-at-startup", "", "on", &["open-at-startup", "on"]),
-            ("weekly-summary", "", "on", &["phone", "weekly", "on"]),
-            (
-                "ignore-add",
-                "",
-                r#"{"path":"C:\\Tools\\*\\backup.exe","signer":"Acme","note":"mine","allowTricks":true}"#,
-                &[
-                    "ignore",
-                    "add",
-                    "--signer=Acme",
-                    "--note=mine",
-                    "--allow-tricks",
-                    "--",
-                    r"C:\Tools\*\backup.exe",
-                ],
-            ),
-            ("ignore-remove", STEP, "", &["ignore", "remove", "--", STEP]),
-            ("learn-days", "", "0", &["learn", "--days=0"]),
-            ("learn-days", "", "30", &["learn", "--days=30"]),
-            (
-                "learn-trust",
-                "",
-                STEP,
-                &["learn", &format!("--trust={STEP}")],
-            ),
-            ("alert-json", A, "", &["alerts", "json", "--", A]),
-            ("export-ioc", A, "", &["export-ioc", "--downloads", "--", A]),
-            ("autopsy-now", A, "", &["autopsy", "--now", "--", A]),
-            ("bot-report", A, "3", &["ioc", "bot-report", "--", A, "3"]),
-            (
-                "webhook-delete",
-                A,
-                "999",
-                &["ioc", "webhook-delete", "--", A, "999"],
-            ),
-            ("miners-test", "", "", &["miners", "test"]),
-            ("clipboard-test", "", "", &["clipboard", "test"]),
-            (
-                "clipboard-key",
-                "0x0123456789abcdef0123456789abcdef01234567",
-                "",
-                &[
-                    "clipboard",
-                    "key",
-                    "--",
-                    "0x0123456789abcdef0123456789abcdef01234567",
-                ],
-            ),
-            ("undo-preview", A, "", &["undo", "preview", "--", A]),
-            (
-                "undo-restore",
-                A,
-                DIG,
-                &["undo", "restore", &format!("--plan={DIG}"), "--", A],
-            ),
-            (
-                "undo-restore",
-                A,
-                &format!("{DIG},unsure"),
-                &[
-                    "undo",
-                    "restore",
-                    &format!("--plan={DIG}"),
-                    "--unsure",
-                    "--",
-                    A,
-                ],
-            ),
-            (
-                "netshield-list",
-                "ads",
-                "off",
-                &["netshield", "lists", "--", "ads", "off"],
-            ),
-            ("netshield-pause", "", "60", &["netshield", "pause", "60"]),
-            ("netshield-pause", "", "off", &["netshield", "pause", "off"]),
-            ("netshield-forget", "", "", &["netshield", "forget"]),
-            ("netshield-update", "", "", &["netshield", "update"]),
-            (
-                "netshield-allow",
-                "",
-                "https://Example.com/x",
-                &["netshield", "allow", "--", "example.com"],
-            ),
-            (
-                "netshield-unallow",
-                "",
-                "example.com",
-                &["netshield", "unallow", "--", "example.com"],
-            ),
-        ];
-        for (k, i, a, want) in cases {
-            assert_eq!(ok(k, i, a), sv(want), "{k} {i:?} {a:?}");
+        for (k, i, a, want) in samples() {
+            assert_eq!(ok(&k, &i, &a), want, "{k} {i:?} {a:?}");
         }
     }
 

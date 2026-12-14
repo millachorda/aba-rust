@@ -34,37 +34,33 @@ pub(super) fn yes() -> bool {
 }
 
 /// take_flags takes `--json` and `--yes` out of the arguments (before a
-/// bare `--`) and remembers them. `--yes` stays for the commands that have a
-/// `--yes` of their own (install, update), as cobra lets a command's flag
-/// shadow the root's.
+/// bare `--`) and remembers them. install, update and uninstall, which have
+/// a `--yes` of their own, read `yes()` too.
 pub(super) fn take_flags(argv: &mut Vec<String>) {
+    let (json, yes) = split_flags(argv);
+    if json {
+        JSON.store(true, Ordering::SeqCst);
+    }
+    if yes {
+        YES.store(true, Ordering::SeqCst);
+    }
+}
+
+/// split_flags takes `--json` and `--yes` out (before a bare `--`) and says
+/// which were there.
+pub(super) fn split_flags(argv: &mut Vec<String>) -> (bool, bool) {
     let end = argv.iter().position(|a| a == "--").unwrap_or(argv.len());
-    let own_yes = argv
-        .iter()
-        .take(end)
-        .find(|a| !a.starts_with('-'))
-        .is_some_and(|c| ["install", "update", "uninstall"].contains(&c.as_str()));
-    let mut i = 0;
-    let mut end = end;
-    while i < end {
-        match argv[i].as_str() {
-            "--json" => {
-                JSON.store(true, Ordering::SeqCst);
-                argv.remove(i);
-                end -= 1;
-            }
-            "--yes" => {
-                YES.store(true, Ordering::SeqCst);
-                if own_yes {
-                    i += 1;
-                } else {
-                    argv.remove(i);
-                    end -= 1;
-                }
-            }
-            _ => i += 1,
+    let (mut json, mut yes) = (false, false);
+    let mut keep = Vec::with_capacity(argv.len());
+    for (i, a) in argv.drain(..).enumerate() {
+        match a.as_str() {
+            "--json" if i < end => json = true,
+            "--yes" if i < end => yes = true,
+            _ => keep.push(a),
         }
     }
+    *argv = keep;
+    (json, yes)
 }
 
 /// set_details puts one value in the answer's details (Go: cli.setDetails).
@@ -262,14 +258,14 @@ mod tests {
             .iter()
             .map(|s| s.to_string())
             .collect();
-        take_flags(&mut a);
+        assert_eq!(split_flags(&mut a), (true, true));
         assert_eq!(a, ["kill", "--", "--json"]);
         let mut a: Vec<String> = ["update", "--yes", "--json"]
             .iter()
             .map(|s| s.to_string())
             .collect();
-        take_flags(&mut a);
-        assert_eq!(a, ["update", "--yes"]);
+        assert_eq!(split_flags(&mut a), (true, true));
+        assert_eq!(a, ["update"]);
     }
 
     #[test]

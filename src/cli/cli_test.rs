@@ -734,3 +734,16 @@ fn window_actions_parse() {
         assert_eq!(m.subcommand_name(), Some(line[0]), "{line:?}");
     }
 }
+
+/// What the window really runs: each accepted action's arguments, with
+/// `--json --yes`, through the flag scan and the parser.
+#[test]
+fn window_command_lines_parse() {
+    for (kind, id, arg, args) in crate::appapi::act::prepare::samples() {
+        let mut argv = crate::appapi::act::with_window_flags(args);
+        assert_eq!(super::json::split_flags(&mut argv), (true, true), "{kind}");
+        let words: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let m = runs(&words);
+        assert_eq!(m.subcommand_name(), Some(words[0]), "{kind} {id:?} {arg:?}");
+    }
+}

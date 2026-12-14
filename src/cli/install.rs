@@ -117,7 +117,7 @@ pub(super) fn commands() -> Vec<Command> {
 /// The flags of `aba install` as given.
 pub(super) fn install_flags(m: &ArgMatches) -> InstallFlags {
     InstallFlags {
-        yes: cobra::boolean(m, "yes"),
+        yes: cobra::boolean(m, "yes") || super::json::yes(),
         preset: cobra::string(m, "preset"),
         learning: cobra::int(m, "learning"),
         canary_email: cobra::string(m, "canary-email"),
@@ -151,7 +151,10 @@ pub(super) fn run(name: &str, m: &ArgMatches) -> Option<anyhow::Result<()>> {
             run_install(false, f)
         }
         "configure" => run_install(true, InstallFlags::default()),
-        "uninstall" => run_uninstall(cobra::boolean(m, "purge"), cobra::boolean(m, "yes")),
+        "uninstall" => run_uninstall(
+            cobra::boolean(m, "purge"),
+            cobra::boolean(m, "yes") || super::json::yes(),
+        ),
         _ => return None,
     })
 }
