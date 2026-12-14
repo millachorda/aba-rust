@@ -85,8 +85,8 @@ impl Server {
     /// undo_take takes a copy now; hold the lock.
     fn undo_take(&self, u: &Undo, cfg: &Config, why: &str) {
         match u.take(cfg, why) {
-            Ok(s) if s.starts_with("no copy") => logf!(self.log, "ransomware undo: {s}"),
-            Ok(s) => logf!(self.log, "ransomware undo: {s}"),
+            Ok((true, s)) => logf!(self.log, "ransomware undo: took a copy ({why}): {s}"),
+            Ok((false, s)) => logf!(self.log, "ransomware undo: no copy ({why}): {s}"),
             Err(e) => logf!(self.log, "ransomware undo: copy failed ({why}): {e:#}"),
         }
     }

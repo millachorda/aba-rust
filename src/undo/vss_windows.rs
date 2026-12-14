@@ -83,8 +83,14 @@ fn from_wide(p: *const u16) -> String {
     unsafe { PCWSTR(p).to_string().unwrap_or_default() }
 }
 
-fn guid_text(g: &GUID) -> String {
-    format!("{g:?}").to_lowercase()
+/// Go's windows.GUID.String: "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}", as
+/// state.json and the journal hold the IDs.
+pub(super) fn guid_text(g: &GUID) -> String {
+    let d = g.data4;
+    format!(
+        "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
+        g.data1, g.data2, g.data3, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]
+    )
 }
 
 fn filetime(t: i64) -> Option<DateTime<Local>> {
@@ -206,7 +212,7 @@ fn free_prop(p: &mut VSS_SNAPSHOT_PROP) {
     }
 }
 
-fn parse_guid(id: &str) -> Option<GUID> {
+pub(super) fn parse_guid(id: &str) -> Option<GUID> {
     let h: String = id.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     if h.len() != 32 {
         return None;

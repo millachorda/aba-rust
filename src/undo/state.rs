@@ -241,8 +241,9 @@ impl Undo<'_> {
     }
 
     /// Take makes a copy of every disk the user's folders are on (what room
-    /// and the policy allow). It says what it did; errors are joined.
-    pub fn take(&self, cfg: &Config, why: &str) -> Result<String> {
+    /// and the policy allow). It returns whether it made one, and the disks
+    /// copied or why not; errors are joined.
+    pub fn take(&self, cfg: &Config, why: &str) -> Result<(bool, String)> {
         let vols = self.volumes(cfg)?;
         let p = policy::policy_of(&cfg.undo);
         let mut u = self.store.load()?;
@@ -318,10 +319,11 @@ impl Undo<'_> {
         if !err.is_empty() {
             return Err(anyhow!(err));
         }
+        let _ = why;
         if made.is_empty() {
-            return Ok(format!("no copy ({why}): {skip}"));
+            return Ok((false, skip));
         }
-        Ok(format!("took a copy of {} ({why})", made.join(", ")))
+        Ok((true, made.join(", ")))
     }
 
     /// fitLimit sets Windows' shadow storage limit of vol so ABA's copies fit.
@@ -511,9 +513,9 @@ impl Undo<'_> {
         let g = gone.clone();
         self.store.update(&mut |s| {
             s.copies.retain(|c| !g.iter().any(|x| x.id == c.id));
-            if !evicted {
-                s.vanished.extend(g.iter().cloned());
-            }
+            // guess: Go's Vanished also reads the policy (likely to let
+            // copies past their age go quietly); that wasn't recovered.
+            s.vanished.extend(g.iter().cloned());
             Ok(())
         })?;
         Ok((gone, evicted))

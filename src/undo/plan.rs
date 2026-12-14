@@ -1,6 +1,11 @@
 //! What a restore would put back (the preview), and putting it back (Go:
 //! undo.PlanFor, MakePlan, Restore, Record and the planner).
 //!
+//! guess: this file is rebuilt from the binary's strings only (the walk,
+//! the classification and restore_one); Go's checkRoot owner check, os.Root
+//! relative opens, sameAs (owner/ACL) and setAttrs are not ported. Do not
+//! wire the restore before those are decoded and tried on a VM.
+//!
 //! A restore never writes through a junction or link, never overwrites: what
 //! is there now is kept aside under a new name, and the copy's file is linked
 //! into place only where no file is.
@@ -510,7 +515,13 @@ fn through_link(root: &str, p: &str) -> bool {
 }
 
 /// restore_one puts the copy's file `src` back at `dst`.
-pub(super) fn restore_one(root: &str, src: &str, dst: &str, want: i64) -> Result<Done> {
+pub(super) fn restore_one(
+    root: &str,
+    src: &str,
+    dst: &str,
+    want: i64,
+    label: &str,
+) -> Result<Done> {
     let mut d = Done {
         path: dst.to_string(),
         ..Default::default()
@@ -536,8 +547,7 @@ pub(super) fn restore_one(root: &str, src: &str, dst: &str, want: i64) -> Result
         return Err(anyhow!("the copy gave {n} bytes, not {want}"));
     }
     if fs::symlink_metadata(dst).is_ok() {
-        // guess: the label of what's kept aside wasn't recovered.
-        let aside = free_name(dst, "before undo");
+        let aside = free_name(dst, label);
         if let Err(e) = fs::rename(dst, &aside) {
             let _ = fs::remove_file(&tmp);
             return Err(e).context("keeping the current file aside");
@@ -569,6 +579,13 @@ pub fn restore(u: &Undo, p: &Plan, now: DateTime<Local>) -> Result<Outcome> {
         at: Some(now),
         ..Default::default()
     };
+    // guess: Go picks "damaged copy" or "before undo" on a flag not
+    // recovered; a catch's files are the damaged ones.
+    let label = if p.alert.is_empty() {
+        "before undo"
+    } else {
+        "damaged copy"
+    };
     let mut readers = std::collections::HashMap::new();
     for it in &p.restore {
         let root = p
@@ -586,7 +603,7 @@ pub fn restore(u: &Undo, p: &Plan, now: DateTime<Local>) -> Result<Outcome> {
                 readers.insert(c.id.clone(), u.sys.open(c).context("opening the copy")?);
             }
             let src = readers.get_mut(&c.id).unwrap().path(&it.path)?;
-            restore_one(&root.path, &src, &it.path, it.size)
+            restore_one(&root.path, &src, &it.path, it.size, label)
         })();
         match res {
             Ok(d) => {

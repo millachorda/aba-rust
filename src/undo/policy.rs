@@ -342,18 +342,20 @@ pub fn window(a: &Alert) -> (Option<DateTime<Local>>, Option<DateTime<Local>>, b
     }
     let first = a.baits.iter().filter_map(|b| b.time).min();
     let last = a.baits.iter().filter_map(|b| b.time).max();
-    // guess: an instant catch (frozen as it touched) ends at the alert; a
-    // program that has exited is as good as stopped, at its last touch.
-    if !stopped && a.instant {
-        stop = a.time;
-        stopped = a.time.is_some();
-    }
+    // guess: a program that has exited is as good as stopped, at its last
+    // touch; an instant catch (frozen as it touched) ends at the alert.
     if !stopped && a.process.as_ref().is_some_and(|p| p.exited) {
         stop = last.or(a.time);
         stopped = true;
     }
     let from = start.or(first).or(a.time);
-    let to = if stopped { stop } else { last.or(a.time) };
+    let to = if stopped {
+        stop
+    } else if a.instant {
+        a.time
+    } else {
+        last.or(a.time)
+    };
     (from, to, stopped)
 }
 

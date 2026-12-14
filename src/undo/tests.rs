@@ -330,8 +330,8 @@ fn take_journal_and_reconcile() {
     let mut cfg = Config::default();
     cfg.user.documents = r"C:\Users\x\Documents".into();
     let lock = u.lock(std::time::Duration::from_secs(1)).unwrap();
-    let msg = u.take(&cfg, "test").unwrap();
-    assert!(msg.contains("took a copy of C:"), "{msg}");
+    let (made, msg) = u.take(&cfg, "test").unwrap();
+    assert!(made && msg == "C:", "{msg}");
     assert_eq!(store.load().unwrap().copies.len(), 1);
     // the state lost it: the journal brings it back
     store.0.lock().unwrap().copies.clear();
@@ -353,15 +353,41 @@ fn restore_never_overwrites() {
     std::fs::write(&src, b"original").unwrap();
     let dst = d.join("f.txt");
     std::fs::write(&dst, b"encrypted!").unwrap();
-    let done = plan::restore_one(&root, src.to_str().unwrap(), dst.to_str().unwrap(), 8).unwrap();
+    let done = plan::restore_one(
+        &root,
+        src.to_str().unwrap(),
+        dst.to_str().unwrap(),
+        8,
+        "before undo",
+    )
+    .unwrap();
     assert_eq!(std::fs::read(&dst).unwrap(), b"original");
     assert!(done.kept.ends_with("f (before undo).txt"), "{}", done.kept);
     assert_eq!(std::fs::read(&done.kept).unwrap(), b"encrypted!");
-    assert!(plan::restore_one(&root, src.to_str().unwrap(), dst.to_str().unwrap(), 9).is_err());
+    assert!(
+        plan::restore_one(
+            &root,
+            src.to_str().unwrap(),
+            dst.to_str().unwrap(),
+            9,
+            "before undo"
+        )
+        .is_err()
+    );
     assert!(
         plan::free_name(dst.to_str().unwrap(), "before undo").ends_with("f (before undo 2).txt")
     );
     let _ = std::fs::remove_dir_all(&d);
+}
+
+#[cfg(windows)]
+#[test]
+fn copy_ids_as_go_writes_them() {
+    use windows::core::GUID;
+    let g = GUID::from_u128(0x01234567_89ab_cdef_0123_456789abcdef);
+    let s = super::vss_windows::guid_text(&g);
+    assert_eq!(s, "{01234567-89AB-CDEF-0123-456789ABCDEF}");
+    assert_eq!(super::vss_windows::parse_guid(&s), Some(g));
 }
 
 #[cfg(windows)]
