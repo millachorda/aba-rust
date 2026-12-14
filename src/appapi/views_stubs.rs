@@ -20,10 +20,11 @@ impl Source {
         super::settings_undo::undo_supported().is_ok()
     }
 
-    // guess: Go reads the activity log (activity.Log, 30 days of quiet and
-    // caught touches) kept by the service; the port's service doesn't keep one
-    // yet, so the home screen falls back to its list (absent: touchChart).
+    /// The activity log the service keeps (Go: activity.Load on activity.File).
     pub(crate) fn activity(&self) -> Option<ActivityLog> {
-        None
+        let l = crate::activity::load(&crate::activity::file()).ok()?;
+        serde_json::to_value(l)
+            .ok()
+            .and_then(|v| serde_json::from_value(v).ok())
     }
 }

@@ -1,5 +1,5 @@
-//! Calls into closed packages being ported elsewhere (whatsnew, tour,
-//! catalog): one place to wire them in.
+//! The closed packages the window calls for its first screens: the welcome
+//! tour and the "what's new" cards.
 
 use aba::appapi::{Source, types};
 
@@ -8,22 +8,21 @@ pub fn catalog(src: &Source) -> types::Catalog {
 }
 
 pub fn tour_left() -> Vec<String> {
-    Vec::new()
+    aba::tour::left()
 }
 
 pub fn tour_write(left: &[String]) -> bool {
-    let _ = left;
-    true
+    aba::tour::write(left).is_ok()
 }
 
 pub fn whatsnew_card(src: &Source) -> Vec<types::WnItem> {
-    let _ = src;
-    Vec::new()
+    aba::whatsnew::card(src, !crate::files::welcomed())
 }
 
 pub fn whatsnew_mark_seen(ids: &[String]) -> bool {
-    let _ = ids;
-    true
+    aba::whatsnew::mark_seen(ids).is_ok()
 }
 
-pub fn whatsnew_seen_all() {}
+pub fn whatsnew_seen_all() {
+    let _ = aba::whatsnew::seen_all();
+}
