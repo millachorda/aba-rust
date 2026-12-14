@@ -105,11 +105,38 @@ pub fn frozen_at(a: &Alert, st: &config::State) -> Option<DateTime<Local>> {
         })
         .and_then(|r| r.time)
         .or_else(|| {
-            st.frozen
-                .iter()
-                .find(|f| f.alert_id == a.id)
-                .and_then(|f| f.since)
+            // No time on the action: when the alert went out.
+            (a.did(&ACTION_FREEZE) || st.frozen.iter().any(|f| f.alert_id == a.id))
+                .then_some(a.time)
+                .flatten()
         })
+}
+
+/// One row per store, state and reason; why only for a store not seen.
+fn watched(ap: &alerts::Autopsy) -> Vec<Watched> {
+    let mut out: Vec<Watched> = Vec::new();
+    for w in &ap.watched {
+        let (state, why) = if w.watched {
+            ("watched", String::new())
+        } else if w.absent {
+            ("absent", String::new())
+        } else {
+            ("not-seen", w.why.clone())
+        };
+        if out
+            .iter()
+            .any(|x| x.name == w.name && x.state == state && x.why == why)
+        {
+            continue;
+        }
+        out.push(Watched {
+            name: w.name.clone(),
+            state: state.into(),
+            why,
+            since: w.since,
+        });
+    }
+    out
 }
 
 fn dir_of(p: &str) -> String {
@@ -123,13 +150,7 @@ pub fn report(a: &Alert, st: &config::State) -> Option<Report> {
     let ap = a.autopsy.as_ref()?;
     let base = ap.bait_at.or(a.time);
     let frozen = frozen_at(a, st);
-    let tone = if ap.answer == alerts::ANSWER_READ && ap.sent != alerts::SENT_NOTHING {
-        "bad"
-    } else if ap.answer == alerts::ANSWER_NO_SIGN {
-        "good"
-    } else {
-        "warn"
-    };
+    let tone = autopsy::tone(Some(ap));
     Some(Report {
         pending: ap.finished.is_none(),
         started: ap.started,
@@ -256,23 +277,7 @@ pub fn report(a: &Alert, st: &config::State) -> Option<Report> {
                 size: u.size,
             })
             .collect(),
-        watched: ap
-            .watched
-            .iter()
-            .map(|w| Watched {
-                name: w.name.clone(),
-                state: if w.watched {
-                    "watched"
-                } else if w.absent {
-                    "absent"
-                } else {
-                    "not-seen"
-                }
-                .into(),
-                why: w.why.clone(),
-                since: w.since,
-            })
-            .collect(),
+        watched: watched(ap),
         open_files: ap
             .open_files
             .iter()

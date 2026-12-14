@@ -6,7 +6,7 @@
 
 use std::sync::LazyLock;
 
-use anyhow::anyhow;
+use anyhow::{Context, anyhow};
 use regex::Regex;
 
 use crate::alerts::{self, Alert as EngineAlert};
@@ -53,7 +53,7 @@ pub fn load_alert_in(dir: &str, id: &str) -> anyhow::Result<EngineAlert> {
         return Err(anyhow!("no alert {id}"));
     }
     let b = std::fs::read(paths::join(&[dir, &format!("{id}.json")]))?;
-    Ok(serde_json::from_slice(&b)?)
+    serde_json::from_slice(&b).with_context(|| format!("alert {id}"))
 }
 
 /// The alert's category (Go: part of appapi.row).
@@ -370,9 +370,9 @@ impl Source {
             && matches!(a.kind.as_str(), "read" | "write" | "delete"))
         .then(|| AlertUndo {
             ransomware: matches!(a.kind.as_str(), "write" | "delete"),
-            // guess: undo.StatusFrom isn't ported; Windows has shadow
-            // copies, and the state keeps the copies ABA made.
-            supported: true,
+            // guess: undo.StatusFrom isn't ported and the Rust engine can't
+            // restore yet: unsupported hides the restore panel.
+            supported: false,
             on: self.cfg.undo.on,
             copies: st.undo.as_ref().map_or(0, |u| u.copies.len() as i64),
             restored: a.undone,
@@ -441,8 +441,10 @@ impl Source {
                 })
                 .collect(),
             buttons: buttons(a, st),
-            // guess: trust.ForGood isn't ported; trusting is for good when
-            // there's a file fingerprint to trust.
+            // guess: trust.ForGood needs trust.rules (classify.Env), not in
+            // the Rust engine. Decoded: false when the rules refuse, when
+            // the file is too big, unknown or "not checked"; approximated as
+            // "has a fingerprint to trust".
             trust_for_good: a
                 .process
                 .as_ref()

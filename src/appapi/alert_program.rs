@@ -11,17 +11,27 @@ use crate::provenance::Provenance;
 
 use super::types::{ChainStep, LoadedModule, Origin, Payload, Program};
 
-/// Visible makes hidden characters show: invisible and direction-changing
-/// runes become ‹U+XXXX› (Go: alerts.Visible).
-// guess: the exact rune set isn't recoverable from the binary; these are the
-// format and control runes a file name can hide behind.
+/// hiddenRune: a rune that doesn't show, or shows as a blank: controls,
+/// format runes, line/paragraph separators, blank fillers.
+// guess: the range table hiddenRune asks unicode.Is about is taken to be
+// unicode.Cf (Unicode 15 format runes); the rest is decoded.
+fn hidden_rune(c: char) -> bool {
+    let r = c as u32;
+    c.is_control()
+        || matches!(r,
+            0x00AD | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2
+            | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F
+            | 0xFEFF | 0xFFF9..=0xFFFB | 0x110BD | 0x110CD | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0001 | 0xE0020..=0xE007F)
+        || matches!(
+            r,
+            0x2028 | 0x2029 | 0x2800 | 0x3164 | 0x115F | 0x1160 | 0xFFA0
+        )
+}
+
+/// Visible makes hidden runes show as ‹U+XXXX› (Go: alerts.Visible).
 pub fn visible(s: &str) -> String {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c as u32,
-                0x00AD | 0x061C | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E
-                | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB)
-    };
+    let hidden = hidden_rune;
     if !s.chars().any(hidden) {
         return s.to_string();
     }
@@ -148,13 +158,6 @@ pub fn start_chain(steps: &[ChainStep]) -> String {
         .join(" → ")
 }
 
-fn freeze_detail_after<'a>(a: &'a alerts::Alert, marker: &str) -> Option<&'a str> {
-    a.actions
-        .iter()
-        .filter(|r| r.action == ACTION_FREEZE && r.ok)
-        .find_map(|r| r.detail.find(marker).map(|i| &r.detail[i + marker.len()..]))
-}
-
 /// InjectorNames: the programs that put their code into the caught one, as
 /// the freeze recorded them.
 pub fn injector_names(a: &alerts::Alert) -> Vec<String> {
@@ -170,18 +173,22 @@ pub fn injector_names(a: &alerts::Alert) -> Vec<String> {
     names.split(", ").map(str::to_string).collect()
 }
 
-/// InjectorStarters: what started the injectors.
-// guess: the marker is read from the binary, where its end is isn't.
+/// InjectorStarters: what started the injectors, after the injectors in
+/// the freeze's detail.
 pub fn injector_starters(a: &alerts::Alert) -> Vec<String> {
-    let Some(rest) = freeze_detail_after(a, "started by: ") else {
+    let Some(rest) = a
+        .actions
+        .iter()
+        .filter(|r| r.action == ACTION_FREEZE && r.ok)
+        .find_map(|r| r.detail.strip_prefix("the program that put its code in: "))
+        .and_then(|r| r.split_once("; "))
+        .and_then(|(_, after)| after.strip_prefix("started by: "))
+    else {
         return Vec::new();
     };
+    // guess: where the list ends isn't decoded; cut at the next "; ".
     let names = rest.split_once("; ").map_or(rest, |(x, _)| x);
-    names
-        .split(", ")
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect()
+    names.split(", ").map(str::to_string).collect()
 }
 
 /// OtherAccess: the other programs that can read the browser's files (from
@@ -420,5 +427,13 @@ mod tests {
             "the program that put its code in: a.exe, b.exe; 3 frozen",
         );
         assert_eq!(injector_names(&a), vec!["a.exe", "b.exe"]);
+        assert!(injector_starters(&a).is_empty());
+        let mut b = alerts::Alert::default();
+        b.add_action(
+            ACTION_FREEZE,
+            None,
+            "the program that put its code in: a.exe; started by: x.exe, y.exe",
+        );
+        assert_eq!(injector_starters(&b), vec!["x.exe", "y.exe"]);
     }
 }

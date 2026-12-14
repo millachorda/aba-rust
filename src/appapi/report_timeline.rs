@@ -149,7 +149,7 @@ pub fn timeline(a: &Alert, frozen_at: Option<DateTime<Local>>) -> Vec<TimelineEv
         };
         out.push(TimelineEvent {
             bait: first.map(|b| b.id.clone()).unwrap_or_default(),
-            ..ev(ap.bait_at, "bait", label)
+            ..ev(base, "bait", label)
         });
     }
     if frozen_at.is_some() {
