@@ -80,14 +80,10 @@ fn script_file() -> String {
     paths::join(&[&paths::install_dir(), "famcheck.js"])
 }
 
-/// A program in Windows' System32.
-// guess: the Go reads SystemRoot through sysenv.Machine().Defaults() (the
-// machine's value, not the process's); crate::sysenv isn't ported yet.
+/// A program in Windows' System32 (the machine's SystemRoot, not the
+/// process's possibly tampered environment).
 fn system32(name: &str) -> String {
-    let root = std::env::var("SystemRoot")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| r"C:\Windows".into());
+    let root = crate::sysenv::machine().defaults().system_root;
     paths::join(&[&root, "System32", name])
 }
 
