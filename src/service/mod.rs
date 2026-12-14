@@ -22,6 +22,7 @@ mod profiles;
 mod recorder;
 mod retire;
 mod service_windows;
+mod undo_run;
 mod updater;
 
 #[cfg(test)]
@@ -393,6 +394,10 @@ impl Server {
         {
             let (s, c) = (self.clone(), ctx.clone());
             thread::spawn(move || s.update_loop(&c));
+        }
+        {
+            let (s, c) = (self.clone(), ctx.clone());
+            thread::spawn(move || s.undo_loop(&c));
         }
 
         loop {
