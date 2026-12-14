@@ -459,6 +459,7 @@ pub struct Manifest {
     #[serde(rename = "notes", skip_serializing_if = "String::is_empty")]
     pub notes: String,
     /// List name to its file. shortcut: empty is written `{}` where a nil Go map is `null`.
+    // guess: map value type (string) not read from the Go struct.
     #[serde(rename = "lists", deserialize_with = "crate::gojson::null_default")]
     pub lists: std::collections::BTreeMap<String, String>,
 }

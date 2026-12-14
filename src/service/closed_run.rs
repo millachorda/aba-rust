@@ -11,7 +11,7 @@ use crate::logx::Logger;
 
 // shortcut: Go hands `(*Recorder).Touch` to the engine (an atomic func
 // pointer) so each bait touch is counted; the Rust engine has no such hook
-// yet, so only the days seeded from the alerts reach the log.
+// yet, so only the seeded days and NetShield's blocks reach the log.
 static ACTIVITY: OnceLock<Recorder> = OnceLock::new();
 
 /// startActivity opens the activity log, seeding a new one from the last
@@ -27,12 +27,20 @@ pub(super) fn start_activity(log: &Arc<Logger>) {
     let _ = ACTIVITY.set(r);
 }
 
-/// saveActivity writes the log if it changed (Go: `(*server).saveActivity`,
-/// on the health tick and at stop).
-// shortcut: Go first records NetShield's blocked count for today
-// (`shieldToday` -> `Recorder.Blocked`); NetShield isn't ported here yet.
+/// saveActivity records what NetShield blocked today and writes the log if
+/// it changed (Go: `(*server).saveActivity`, each beat after the bookmark).
+// shortcut: Go reads NetShield's live counts (`shieldToday`); this reads the
+// stats.json saved on the previous beat, so it can lag a minute. Read the live
+// stats once netshield_run exposes them.
 pub(super) fn save_activity() {
-    if let Some(r) = ACTIVITY.get() {
-        r.flush();
+    let Some(r) = ACTIVITY.get() else {
+        return;
+    };
+    if let Some(v) = crate::netshield::load_stats() {
+        let n = crate::netshield::blocked_today(&v);
+        if n > 0 {
+            r.blocked(&v.day, n);
+        }
     }
+    r.flush();
 }

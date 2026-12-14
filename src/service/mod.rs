@@ -428,11 +428,11 @@ impl Server {
                 health = now + HEALTH;
                 self.safe("health check", || self.health_check(false));
                 self.safe("learning check", || self.learning_check());
-                self.safe("activity", closed_run::save_activity);
             }
             if now >= beat {
                 beat = now + BEAT;
                 self.save_progress();
+                self.safe("activity", closed_run::save_activity);
                 self.safe("holds", || self.reconcile_holds());
                 self.safe("clipboard bait", || {
                     // people log on and off
