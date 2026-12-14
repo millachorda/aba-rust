@@ -198,6 +198,15 @@ pub(super) fn learn_trust(ids: &[String]) -> anyhow::Result<String> {
 
 /// Go: ignoreCmd's remove by [id] (12 hex digits) instead of number.
 pub(super) fn ignore_remove_id(id: &str) -> anyhow::Result<String> {
-    let _ = id;
-    Err(missing("Removing a rule by its ID"))
+    let mut cfg = crate::config::load_config()?;
+    let Some(i) = cfg
+        .ignore
+        .iter()
+        .position(|r| crate::appapi::settings_rules::rule_id(r) == id)
+    else {
+        anyhow::bail!("no trust rule {id}");
+    };
+    let r = cfg.ignore.remove(i);
+    crate::config::save_config(&cfg)?;
+    Ok(format!("Removed the rule for {}", r.path))
 }
