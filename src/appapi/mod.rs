@@ -18,6 +18,11 @@ pub mod locked;
 pub mod settings;
 pub mod snapshot;
 pub mod trusted;
+mod views_rows;
+mod views_stubs;
+mod views_touch;
+mod views_trust;
+mod views_version;
 
 use std::path::PathBuf;
 
