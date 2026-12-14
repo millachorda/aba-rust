@@ -600,6 +600,8 @@ impl Server {
         // answered through the CLI meanwhile (see alerts::merge).
         let r = alerts::save_from_service(a);
         self.go("status file", |s| s.publish());
+        let a2 = a.clone();
+        self.go("undo", move |s| s.undo_on_alert(&a2));
         r
     }
 

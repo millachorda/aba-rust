@@ -352,6 +352,9 @@ impl Server {
         if cfg.net_shield.on {
             self.net_shield_health(&mut add);
         }
+        if let Some(h) = self.undo_health(&cfg) {
+            add(&h.name, h.ok, &h.detail);
+        }
 
         let _ = config::update_state(|st| {
             st.health = health;

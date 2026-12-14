@@ -188,8 +188,6 @@ impl Server {
 
     /// undo_on_alert holds the copies from before a critical catch and, for
     /// a program that wrote or deleted, takes one more copy right away.
-    // Not wired yet: the alert path calls it once the engine reports catches.
-    #[allow(dead_code)]
     pub(super) fn undo_on_alert(self: &Arc<Self>, a: &Alert) {
         if a.tier != TIER_CRITICAL || a.kind == "tamper" {
             return;
@@ -246,8 +244,6 @@ impl Server {
     }
 
     /// undo_health is the health line for ransomware undo.
-    // Not wired yet: health.rs adds it to the list.
-    #[allow(dead_code)]
     pub(super) fn undo_health(&self, cfg: &Config) -> Option<HealthItem> {
         if !cfg.undo.on {
             return None;
