@@ -18,6 +18,7 @@ mod browser_windows;
 mod clipboard_windows;
 mod health;
 mod miners_windows;
+mod netshield_run;
 mod profiles;
 mod recorder;
 mod retire;
@@ -318,6 +319,7 @@ impl Server {
         self.guard(&guarded);
         self.clipboard_bait(cfg.clipboard_bait);
         self.miner_trap(cfg.miner_trap);
+        self.net_shield(&cfg);
         self.baits_changed(&st);
         self.sync_recorder(&st);
         Ok(())
@@ -406,6 +408,7 @@ impl Server {
                 self.stop_watching();
                 self.clipboard_bait(false); // the guards put the clipboard back as they go
                 self.miner_trap_stop();
+                self.net_shield_stop();
                 self.net_off("the service stopped");
                 // Let go of every hold properly (what's frozen stays
                 // suspended): a hold that's simply dropped kills its process.
@@ -436,6 +439,12 @@ impl Server {
                     // repairs the redirect if something removed it
                     let on = self.cfg().is_some_and(|c| c.miner_trap);
                     self.miner_trap(on);
+                });
+                self.safe("netshield", || {
+                    if let Some(cfg) = self.cfg() {
+                        self.net_shield(&cfg);
+                    }
+                    self.save_shield_stats();
                 });
                 self.publish();
             }
