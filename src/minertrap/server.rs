@@ -72,6 +72,45 @@ type Callback<T> = Option<Box<dyn Fn(T) + Send + Sync>>;
 type Logf = Option<Box<dyn Fn(fmt::Arguments<'_>) + Send + Sync>>;
 
 /// The fake pool and the DNS responder, listening on `addr`. Made by [`Trap::new`].
+/// What answers the questions that aren't for a pool (Go: the service's one
+/// DNS listener, where the miner trap is a hook): NetShield's resolver.
+pub type Fallback = Arc<dyn Fn(&[u8], bool) -> Option<Vec<u8>> + Send + Sync>;
+
+static FALLBACK: Mutex<Option<Fallback>> = Mutex::new(None);
+/// Where the trap's DNS responder listens ("" while it doesn't).
+static DNS_AT: Mutex<String> = Mutex::new(String::new());
+
+/// set_fallback hands non-pool questions to f (None: refuse them again).
+pub fn set_fallback(f: Option<Fallback>) {
+    *FALLBACK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = f;
+}
+
+/// dns_at: where a running trap answers DNS, if it does.
+pub fn dns_at() -> Option<String> {
+    let at = DNS_AT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    (!at.is_empty()).then_some(at)
+}
+
+/// reply is the trap's answer, or the fallback's for a name that isn't a pool.
+fn reply(msg: &[u8], resp: Vec<u8>, q: &Query, tcp: bool) -> Option<Vec<u8>> {
+    if !q.pool.is_empty() {
+        return Some(resp);
+    }
+    let f = FALLBACK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    match f {
+        Some(f) => f(msg, tcp),
+        None => Some(resp),
+    }
+}
+
 pub struct Trap {
     pub addr: IpAddr,
     /// 53; 0 picks a free one (tests).
@@ -194,6 +233,9 @@ impl Trap {
                     socks.push(Sock::Tcp(l, Kind::Dns));
                 }
                 self.lock().dns_at = at.to_string();
+                *DNS_AT
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = at.to_string();
             }
         }
         for &port in &self.ports {
@@ -240,6 +282,12 @@ impl Trap {
         let (threads, conns, wake) = {
             let mut st = self.lock();
             st.stopped = true;
+            if !st.dns_at.is_empty() {
+                DNS_AT
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clear();
+            }
             st.dns_at.clear();
             st.pool_at.clear();
             (
@@ -380,8 +428,11 @@ impl Trap {
             let Ok((resp, q)) = answer(&buf[..n], self.addr) else {
                 continue;
             };
+            let resp = reply(&buf[..n], resp, &q, false);
             self.heard(q);
-            let _ = pc.send_to(&resp, from);
+            if let Some(resp) = resp {
+                let _ = pc.send_to(&resp, from);
+            }
         }
     }
 
@@ -402,6 +453,9 @@ impl Trap {
                 return;
             }
             let Ok((resp, q)) = answer(&msg, self.addr) else {
+                return;
+            };
+            let Some(resp) = reply(&msg, resp, &q, true) else {
                 return;
             };
             self.heard(q);

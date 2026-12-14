@@ -1,9 +1,9 @@
 //! NetShield in the service (Go: the netShield* methods of service): keeps
 //! the resolver, its DNS listener and Windows' rule in step with the config.
 //!
-//! Go keeps one DNS listener for the miner trap and NetShield; here the
-//! miner trap still has its own (minertrap::Trap), so with both on, the
-//! second one to start can't listen and says so in its reason.
+//! Go keeps one DNS listener for the miner trap and NetShield. Here, while
+//! the miner trap answers DNS on 127.97.98.97:53, NetShield doesn't listen
+//! itself: the trap hands it every question that isn't for a pool.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -453,17 +453,28 @@ impl Server {
         let mut g = dns();
         let d = g.get_or_insert_with(Dns::default);
         if !want {
+            crate::minertrap::set_fallback(None);
             if let Some(srv) = d.srv.take() {
                 srv.stop();
                 logf!(self.log, "DNS listener on {}: closed", ns::SELF_ADDR);
             }
             return None;
         }
+        let handle: ns::server::Handler = Arc::new(|q: &[u8], tcp: bool| match resolver() {
+            Some(r) => r.handle(q, tcp),
+            None => ns::resolver::refuse_with(q, 5),
+        });
+        crate::minertrap::set_fallback(Some(handle.clone()));
         if d.srv.is_none() {
-            let handle: ns::server::Handler = Arc::new(|q: &[u8], tcp: bool| match resolver() {
-                Some(r) => r.handle(q, tcp),
-                None => ns::resolver::refuse_with(q, 5),
-            });
+            if let Some(at) = crate::minertrap::dns_at() {
+                // The miner trap holds the port and passes NetShield's questions on.
+                d.err.clear();
+                return Some(at);
+            }
+            if self.cfg().is_some_and(|c| c.miner_trap) {
+                // The trap is about to take the port: NetShield goes through it.
+                return None;
+            }
             let log = self.log.clone();
             let srv = ns::Server::new(
                 ns::self_ip(),
@@ -494,12 +505,11 @@ impl Server {
     }
 
     fn dns_at(&self) -> Option<String> {
-        dns()
-            .as_ref()?
-            .srv
-            .as_ref()?
-            .addr_port()
-            .map(|a| a.to_string())
+        let own = dns()
+            .as_ref()
+            .and_then(|d| d.srv.as_ref()?.addr_port())
+            .map(|a| a.to_string());
+        own.or_else(crate::minertrap::dns_at)
     }
 }
 

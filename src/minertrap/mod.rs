@@ -30,7 +30,7 @@ mod nrpt_windows_test;
 
 pub use dns::{Query, answer};
 pub use nrpt_windows::{apply, expected, installed, installed_pools, remove, supported};
-pub use server::{Catch, Status, Trap};
+pub use server::{Catch, Fallback, Status, Trap, dns_at, set_fallback};
 pub use stratum::{Login, MAX_LINE, is_stratum, parse_message};
 
 use std::collections::HashSet;
