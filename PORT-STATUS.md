@@ -2,6 +2,11 @@
 
 Origen: `aba-go`, commit `b2bbf14`. Plan completo: `../aba-rust-PLAN.md`.
 
+**Aviso:** el código público `b2bbf14` no es lo que se publica como 0.12.3. Los binarios
+oficiales salen de una revisión privada (`6d51bcb`) con paquetes cerrados. Lo de las fases
+0-8 traduce el código público; la sección "Paquetes cerrados de la 0.12.3" reconstruye el
+resto desde los binarios.
+
 Líneas Go aproximadas, solo lo que se porta: sin archivos `_darwin`, `_linux` ni con
 `//go:build !windows` o `darwin`. "Tests" son líneas de `_test.go`.
 
@@ -131,6 +136,28 @@ Tests Go que dependen de algo exclusivo de Go y se reescriben con la misma inten
 | cli | `TestShowPage…`, help | `show_page_to` con escritor y navegador falso; test nuevo que coteja nombres y flags con el Go |
 | integration | `TestMain` | Hijo = test `read_helper` con variables de entorno; `holdOplock` → `instant::arm` |
 
+## Paquetes cerrados de la 0.12.3 (reconstruidos desde los binarios)
+
+Sin código fuente: desensamblado de `aba.exe` y `aba-app.exe` 0.12.3 con `tools/`. Lo que el
+binario no dejaba claro va marcado `// guess:` en el código. Nada de esta tabla se ha probado
+en la VM.
+
+| Paquete | Estado | Notas |
+|---|---|---|
+| appapi (ventana) | portado | Vistas Snapshot, History, Locked, Trusted, Alert + informe, Baits, Catalog, Settings, NetShield; acciones (Prepare/Act/Progress) que llaman a `aba.exe --json --yes` |
+| aba-app (main, i18n, tray) | portado | Ventana WebView2 (wry/tao) con la página de upstream sacada en `build.rs`; puente `window.go.main.API`, guard, CSP y cabeceras de la original, preferencias, instancia única, peticiones de apertura, `--tray` |
+| CLI 0.12.3 | portado | `ioc`, `preset`, `agents`, `undo`, `netshield`, `canary`, `recent`, `tray`, `open-at-startup` y lo añadido a los demás; `--help` igual byte a byte salvo `install` (`--netshield`, `--undo`, `--user` sin portar) |
+| netshield + dnsclient | portado | Filtro DNS con listas HaGeZi y regla NRPT. Un solo listener con la trampa de mineros. Lista de sufijos públicos reducida (guess) |
+| undo | en curso | Copias de sombra (VSS) y su programa. **Restaurar está desactivado**: falta comprobar dueño, ACL y atributos (`checkRoot`, `sameAs`, `setAttrs`) |
+| activity, whatsnew, tour | portado | Gráfico de 30 días, tarjetas de novedades y tour de bienvenida conectados a la ventana |
+| safefile, pehash, sysenv, appsec, people, hosted, takedown, weekly, watchdog, elevtrap | portado | Módulos de biblioteca. Sin conectar al servicio: `weekly`, `watchdog`, `elevtrap` |
+| defblind | en curso | Vigilancia de Defender hecha; faltan `EnsureAudit` y `Remove` (auditoría de claves en `winsec`). Sin conectar al servicio |
+| clientfix | en curso | Solo el juicio de archivos; faltan `Find`, `Fix`, `Restore`, `Watch` y el resto |
+
+Comandos que aún responden "isn't in this build of ABA yet" (`src/cli/closed_hooks.rs`):
+`ioc list/webhook-delete/bot-report`, `export-ioc --downloads`, `alerts done`, `canary on`,
+`bait replant`, `learn --trust`, `ignore remove <id>`.
+
 ## Diferencias deliberadas con el Go
 
 - **Actualizaciones (decisión de los jueces, 4 votos a 0):** el Go se actualiza desde `vulnix0x4/a-better-antivirus` con la clave de upstream. Portado tal cual, un build versionado del Rust se reemplazaría por el binario **Go** oficial. Ahora `update` solo funciona si se compila con `ABA_UPDATE_REPO` y `ABA_UPDATE_KEY` propios. Rechaza el repo y la clave de upstream, y sin canal no hace ninguna llamada de red: `updatable` = false, y `aba update` explica por qué. Tampoco se descarga la lista de pools de mineros: se usa la que se instala junto a `aba.exe`.
@@ -149,4 +176,5 @@ Tests Go que dependen de algo exclusivo de Go y se reescriben con la misma inten
 - 2026-12-13: instalador x64 (`-X64Only`), enlaces al repo del port, actualizador cerrado sin canal propio, `minertrap` sin sondeo, plazos de Go restaurados (`httpx::with_deadline`), `escape_arg` y helper de registro únicos (`regkey`), CLI más fiel a cobra/pflag (elección de comando, bools de pflag, `%q`). Repo público: https://github.com/millachorda/aba-rust
 - 2026-12-13: ventana `aba-app.exe` fusionada en master (13 rondas de revisión del diseño con capturas `--snapshot` fuera de pantalla; nota final 10/10 de los cuatro jueces). `ABA-Setup.exe` x64 rehecho con la ventana incluida (`build.ps1 -X64Only -App`) y subido a la pre-release v0.1.0. Sin probar todavía: la ventana real, la bandeja, las acciones elevadas, "Restart as administrator" y el instalador con la ventana; todo eso va a la VM.
 - 2026-12-13: `aba-app.exe` rehecha pantalla a pantalla igual que la de upstream (Home, Frozen, informe, History, Baits, Trusted, Settings), con dibujos propios. Revisada solo con `--snapshot`; la ventana real y las acciones elevadas siguen sin probar.
-- 2026-12-13: ventana `aba-app.exe` rehecha 1:1 en funciones con la app original de upstream (pantallas, flujos y textos de sus capturas públicas; gráficos propios). Fusionada (`5c333e5`) y `ABA-Setup.exe` sustituido en la pre-release v0.1.0 (SHA-256 `e06c220e…`). Sin probar en la VM.
+- 2026-12-13: ventana `aba-app.exe` rehecha en funciones a partir de las capturas públicas de upstream (egui, gráficos propios). Fusionada (`5c333e5`) y `ABA-Setup.exe` sustituido en la pre-release v0.1.0 (SHA-256 `e06c220e…`). No era 1:1: la 0.12.3 oficial tiene paquetes cerrados que esa ventana no tenía.
+- 2026-12-14: reconstrucción de la 0.12.3 oficial desde sus binarios. La ventana egui se sustituye por WebView2 con la página de upstream (como Wails); appapi, acciones, CLI 0.12.3, NetShield, undo (sin restaurar) y los paquetes cerrados portados. `ci.ps1` en verde (707 tests). Sin probar en la VM; el instalador no se ha rehecho.
