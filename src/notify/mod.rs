@@ -50,6 +50,10 @@ pub struct Envelope {
     /// real data), not the alert itself.
     #[serde(rename = "autopsy", skip_serializing_if = "is_false")]
     pub autopsy: bool,
+    #[serde(rename = "toastOnly", skip_serializing_if = "is_false")]
+    pub toast_only: bool,
+    #[serde(rename = "appArrived", skip_serializing_if = "is_false")]
+    pub app_arrived: bool,
 }
 
 /// ShowAutopsy tells the person what the autopsy of a caught program found:

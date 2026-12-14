@@ -26,6 +26,8 @@ pub struct Ioc {
     pub kind: String,
     #[serde(rename = "file", skip_serializing_if = "Option::is_none")]
     pub file: Option<IocFile>,
+    #[serde(rename = "payload", skip_serializing_if = "Option::is_none")]
+    pub payload: Option<IocFile>,
     #[serde(rename = "sendingTo", skip_serializing_if = "Vec::is_empty")]
     pub sending: Vec<IocAddr>,
     /// AttackerWallet is the address a clipper swapped in for yours: where

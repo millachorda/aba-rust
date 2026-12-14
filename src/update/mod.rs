@@ -439,3 +439,26 @@ fn get(src: &Source, cancel: &AtomicBool, raw_url: &str, limit: u64) -> anyhow::
     }
     Ok(b)
 }
+
+/// Manifest describes a release: its version, channel and the block lists
+/// shipped with it (Go: `update.Manifest`; its readers are in the closed
+/// part of 0.12.3 and not ported yet).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Manifest {
+    #[serde(rename = "kind")]
+    pub kind: String,
+    #[serde(rename = "schema")]
+    pub schema: i64,
+    #[serde(rename = "channel")]
+    pub channel: String,
+    #[serde(rename = "version")]
+    pub version: String,
+    #[serde(rename = "published", with = "crate::gojson::gotime")]
+    pub published: Option<chrono::DateTime<chrono::Local>>,
+    #[serde(rename = "notes", skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+    /// List name to its file. shortcut: empty is written `{}` where a nil Go map is `null`.
+    #[serde(rename = "lists", deserialize_with = "crate::gojson::null_default")]
+    pub lists: std::collections::BTreeMap<String, String>,
+}

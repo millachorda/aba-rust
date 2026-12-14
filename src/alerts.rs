@@ -238,6 +238,65 @@ pub struct Takedown {
     pub retry_at: Option<DateTime<Local>>,
 }
 
+/// ClientFix is a chat client ABA found tampered with, and what it did
+/// about it (Go: alerts.ClientFix).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClientFix {
+    #[serde(rename = "client")]
+    pub client: String,
+    #[serde(rename = "path")]
+    pub path: String,
+    #[serde(rename = "found")]
+    pub found: String,
+    #[serde(rename = "mod", skip_serializing_if = "String::is_empty")]
+    pub r#mod: String,
+    #[serde(
+        rename = "loads",
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_default"
+    )]
+    pub loads: Vec<String>,
+    #[serde(
+        rename = "links",
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_default"
+    )]
+    pub links: Vec<String>,
+    #[serde(
+        rename = "changed",
+        with = "gotime",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub changed: Option<DateTime<Local>>,
+    #[serde(rename = "restored")]
+    pub restored: bool,
+    #[serde(rename = "problem", skip_serializing_if = "String::is_empty")]
+    pub problem: String,
+    #[serde(rename = "evidence", skip_serializing_if = "String::is_empty")]
+    pub evidence: String,
+    #[serde(rename = "sha256", skip_serializing_if = "String::is_empty")]
+    pub sha256: String,
+    #[serde(rename = "time", with = "gotime")]
+    pub time: Option<DateTime<Local>>,
+}
+
+/// SecurityNote names a security product (Go: alerts.SecurityNote).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SecurityNote {
+    #[serde(rename = "of")]
+    pub of: String,
+    #[serde(rename = "noun", skip_serializing_if = "String::is_empty")]
+    pub noun: String,
+    #[serde(rename = "name", skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(rename = "signer")]
+    pub signer: String,
+    #[serde(rename = "vendor")]
+    pub vendor: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ActionResult {
@@ -489,6 +548,12 @@ pub struct Autopsy {
         deserialize_with = "null_default"
     )]
     pub notes: Vec<String>,
+    #[serde(
+        rename = "clients",
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_default"
+    )]
+    pub clients: Vec<ClientFix>,
 }
 
 /// StoreRead is a real store's file the program opened, for certain.

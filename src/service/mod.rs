@@ -15,6 +15,7 @@
 //! so `SvcOps` and every callback handed to a watcher hold the server weakly.
 
 mod browser_windows;
+mod closed_run;
 mod clipboard_windows;
 mod health;
 mod miners_windows;
@@ -348,6 +349,7 @@ impl Server {
             Ok(())
         });
         self.rehold();
+        closed_run::start_activity(&self.log);
         // Start listening for bait access BEFORE anything slow (the startup
         // health check takes seconds): otherwise reads right after a restart
         // or reconfigure were missed. The service only reports "running" once
@@ -405,6 +407,7 @@ impl Server {
         loop {
             if ctx.is_set() {
                 self.save_progress();
+                closed_run::save_activity();
                 self.stop_watching();
                 self.clipboard_bait(false); // the guards put the clipboard back as they go
                 self.miner_trap_stop();
@@ -425,6 +428,7 @@ impl Server {
                 health = now + HEALTH;
                 self.safe("health check", || self.health_check(false));
                 self.safe("learning check", || self.learning_check());
+                self.safe("activity", closed_run::save_activity);
             }
             if now >= beat {
                 beat = now + BEAT;

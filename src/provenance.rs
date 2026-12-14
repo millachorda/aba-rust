@@ -55,6 +55,13 @@ pub struct Provenance {
     pub catalog: bool,
     #[serde(rename = "error", default, skip_serializing_if = "String::is_empty")]
     pub error: String,
+    /// Why the signature wasn't checked (Go puts `id` and `unknown` before it).
+    #[serde(
+        rename = "unchecked",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub unchecked: String,
 }
 
 /// How a Provenance reads in an alert.

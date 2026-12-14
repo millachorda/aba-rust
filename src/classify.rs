@@ -90,6 +90,17 @@ pub struct Verdict {
     /// Only the engine sets it, for a Host verdict.
     #[serde(rename = "keepRunning", skip_serializing_if = "is_false")]
     pub keep_running: bool,
+    #[serde(rename = "onScreen", skip_serializing_if = "is_false")]
+    pub on_screen: bool,
+    #[serde(rename = "startedBy", skip_serializing_if = "String::is_empty")]
+    pub started_by: String,
+    #[serde(rename = "startedWhere", skip_serializing_if = "String::is_empty")]
+    pub started_where: String,
+    // guess: Go has `agent,omitempty` here too; not in the list this port adds.
+    #[serde(rename = "noStop", skip_serializing_if = "is_false")]
+    pub no_stop: bool,
+    #[serde(rename = "elevation", skip_serializing_if = "String::is_empty")]
+    pub elevation: String,
 }
 
 fn is_false(b: &bool) -> bool {

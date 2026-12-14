@@ -56,6 +56,7 @@ fn marshal_ioc_matches_go() {
             signer: String::new(),
             virustotal: "https://www.virustotal.com/gui/file/ab".into(),
         }),
+        payload: None,
         sending: vec![IocAddr {
             kind: "url".into(),
             value: "http://a.example.org/?a=1&b=2".into(),
