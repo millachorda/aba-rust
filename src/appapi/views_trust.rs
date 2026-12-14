@@ -83,6 +83,8 @@ pub(crate) fn suggest(alerts: &[Alert], ignore: &[IgnoreRule]) -> Vec<Suggestion
         if a.test || !has_image || a.kind != "read" {
             continue;
         }
+        // guess: Go calls trust.rules (not ported); trust::rule builds the same
+        // rule and says why when it can't.
         let (rule, why) = trust::rule(a);
         if !why.is_empty() {
             continue;
@@ -92,6 +94,8 @@ pub(crate) fn suggest(alerts: &[Alert], ignore: &[IgnoreRule]) -> Vec<Suggestion
             rule.path, rule.signer, rule.sha256, rule.command_line, rule.dir
         )
         .to_lowercase();
+        // guess: trust.shortHash taken to be the same 12-hex SHA-256 prefix as
+        // IgnoreRule.ID (both match the window's ^[0-9a-f]{12}$).
         let id = short_hash(&key);
         let i = match found.iter().position(|s| s.id == id) {
             Some(i) => i,
