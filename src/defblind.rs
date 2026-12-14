@@ -377,7 +377,11 @@ pub fn parse_defender(xml: &str) -> Vec<Change> {
             .children()
             .filter(|c| c.is_element() && c.tag_name().name() == "Data")
         {
-            let v: String = d.descendants().filter_map(|n| n.text()).collect();
+            let v: String = d
+                .descendants()
+                .filter(|n| n.is_text())
+                .filter_map(|n| n.text())
+                .collect();
             data.insert(
                 d.attribute("Name").unwrap_or("").to_string(),
                 v.trim().to_string(),

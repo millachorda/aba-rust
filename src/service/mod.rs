@@ -15,8 +15,8 @@
 //! so `SvcOps` and every callback handed to a watcher hold the server weakly.
 
 mod browser_windows;
-mod closed_run;
 mod clipboard_windows;
+mod closed_run;
 mod health;
 mod miners_windows;
 mod netshield_run;
