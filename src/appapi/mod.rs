@@ -27,7 +27,6 @@ mod views_rows;
 mod views_stubs;
 mod views_touch;
 mod views_trust;
-mod views_version;
 
 use std::path::PathBuf;
 

@@ -4,11 +4,7 @@
 use aba::appapi::{Source, types};
 
 pub fn catalog(src: &Source) -> types::Catalog {
-    let _ = src;
-    types::Catalog {
-        schema: aba::appapi::SCHEMA,
-        ..Default::default()
-    }
+    src.catalog_view()
 }
 
 pub fn tour_left() -> Vec<String> {

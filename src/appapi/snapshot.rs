@@ -3,11 +3,8 @@
 use chrono::Duration;
 
 use super::Source;
-use super::types::{
-    BaitTag, BaitsSummary, FrozenItem, HealthItem, KindCount, PresetView, Protection, Snapshot,
-    Switchable, Traps,
-};
-use super::views_rows::{after_slash, answers, bait_info, caught};
+use super::types::{FrozenItem, HealthItem, PresetView, Protection, Snapshot, Switchable, Traps};
+use super::views_rows::{after_slash, answers, caught};
 use crate::alerts::Alert;
 use crate::config::State;
 use crate::paths;
@@ -16,15 +13,6 @@ use crate::paths;
 pub(crate) const STALE: i64 = 5 * 60;
 
 /// The order bait groups are listed in.
-const GROUPS: [&str; 6] = [
-    "Files",
-    "Browsers",
-    "Wallets",
-    "Apps",
-    "Credentials",
-    "Custom",
-];
-
 /// How many harmless touches the home screen lists.
 const RECENT_QUIET: usize = 10;
 
@@ -64,64 +52,6 @@ fn preset_view(preset: &str) -> PresetView {
 }
 
 impl Source {
-    /// baitIDs: the planted baits, in the window's order.
-    pub(crate) fn bait_ids(&self) -> Vec<&str> {
-        let mut ids: Vec<&str> = self
-            .state
-            .baits
-            .iter()
-            .filter(|(_, b)| b.status != "retired")
-            .map(|(id, _)| id.as_str())
-            .collect();
-        ids.sort_by_key(|id| (bait_info(id, "").rank, *id));
-        ids
-    }
-
-    fn baits_summary(&self) -> BaitsSummary {
-        let mut s = BaitsSummary::default();
-        for id in self.bait_ids() {
-            let b = &self.state.baits[id];
-            let info = bait_info(id, &b.name);
-            let health = match b.status.as_str() {
-                "ok" | "missing" => b.status.as_str(),
-                _ => "error",
-            };
-            let ok = health == "ok";
-            s.total += 1;
-            let i = match s.by_kind.iter().position(|k| k.category == info.group) {
-                Some(i) => i,
-                None => {
-                    s.by_kind.push(KindCount {
-                        category: info.group.clone(),
-                        ..Default::default()
-                    });
-                    s.by_kind.len() - 1
-                }
-            };
-            s.by_kind[i].total += 1;
-            if ok {
-                s.healthy += 1;
-                s.by_kind[i].healthy += 1;
-            }
-            if b.last_check > s.last_check {
-                s.last_check = b.last_check;
-            }
-            s.tags.push(BaitTag {
-                id: id.into(),
-                label: info.label,
-                icon: info.icon,
-                health: health.into(),
-            });
-        }
-        s.by_kind.sort_by_key(|k| {
-            GROUPS
-                .iter()
-                .position(|g| *g == k.category)
-                .unwrap_or(GROUPS.len())
-        });
-        s
-    }
-
     pub(crate) fn protection(&self, total: i64, healthy: i64) -> Protection {
         let st = &self.state;
         let mut p = Protection {
