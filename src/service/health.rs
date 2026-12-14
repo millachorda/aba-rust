@@ -349,6 +349,9 @@ impl Server {
         if cfg.miner_trap {
             self.miner_health(&mut add);
         }
+        if cfg.net_shield.on {
+            self.net_shield_health(&mut add);
+        }
 
         let _ = config::update_state(|st| {
             st.health = health;
