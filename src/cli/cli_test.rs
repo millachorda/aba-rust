@@ -668,7 +668,8 @@ fn help_matches_shipped_0_12_3() {
         }
         let mut words: Vec<&str> = path.split('_').collect();
         words.push("--help");
-        let want = std::fs::read_to_string(&p).unwrap();
+        // A checkout may turn the files' line ends into CRLF.
+        let want = std::fs::read_to_string(&p).unwrap().replace('\r', "");
         assert_eq!(printed(&words), want, "{path}");
         checked += 1;
     }
