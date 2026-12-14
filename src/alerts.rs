@@ -118,6 +118,9 @@ pub struct Process {
     pub sha256: String,
     #[serde(rename = "signature")]
     pub signature: Provenance,
+    /// too big to hash
+    #[serde(rename = "tooBig", skip_serializing_if = "is_false")]
+    pub too_big: bool,
     #[serde(
         rename = "parents",
         skip_serializing_if = "Vec::is_empty",
@@ -143,6 +146,96 @@ pub struct Process {
     /// written that mark itself: it's a lead, not proof.
     #[serde(rename = "origin", skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
+    /// Hosted is what a host program (rundll32, a script host...) was told
+    /// to run: the file or code that really did it.
+    #[serde(rename = "hosted", skip_serializing_if = "Option::is_none")]
+    pub hosted: Option<Hosted>,
+    /// What it had loaded (DLLs), for the report.
+    #[serde(
+        rename = "modules",
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_default"
+    )]
+    pub modules: Vec<Module>,
+    #[serde(rename = "modulesMore", skip_serializing_if = "is_zero_i64")]
+    pub modules_more: i64,
+    #[serde(rename = "modulesIncomplete", skip_serializing_if = "is_false")]
+    pub modules_incomplete: bool,
+}
+
+/// Hosted is what a host program was told to run (Go: alerts.Hosted).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hosted {
+    /// dll, cpl, com, script, file, url, code
+    #[serde(rename = "kind")]
+    pub kind: String,
+    #[serde(rename = "path", skip_serializing_if = "String::is_empty")]
+    pub path: String,
+    #[serde(rename = "entry", skip_serializing_if = "String::is_empty")]
+    pub entry: String,
+    #[serde(rename = "via", skip_serializing_if = "String::is_empty")]
+    pub via: String,
+    #[serde(rename = "code", skip_serializing_if = "String::is_empty")]
+    pub code: String,
+    #[serde(rename = "clsid", skip_serializing_if = "String::is_empty")]
+    pub clsid: String,
+    #[serde(rename = "remote", skip_serializing_if = "is_false")]
+    pub remote: bool,
+    #[serde(rename = "missing", skip_serializing_if = "is_false")]
+    pub missing: bool,
+    #[serde(rename = "bait", skip_serializing_if = "String::is_empty")]
+    pub bait: String,
+    #[serde(rename = "skip", skip_serializing_if = "String::is_empty")]
+    pub skip: String,
+    #[serde(rename = "linkedBefore", skip_serializing_if = "String::is_empty")]
+    pub linked_before: String,
+    #[serde(rename = "unchecked", skip_serializing_if = "is_false")]
+    pub unchecked: bool,
+    #[serde(rename = "sha256", skip_serializing_if = "String::is_empty")]
+    pub sha256: String,
+    #[serde(rename = "signature", skip_serializing_if = "Option::is_none")]
+    pub signature: Option<Provenance>,
+    #[serde(rename = "origin", skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
+}
+
+/// Module is a DLL the caught program had loaded (Go: alerts.Module).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Module {
+    #[serde(rename = "path")]
+    pub path: String,
+    /// why it wasn't looked at
+    #[serde(rename = "skip", skip_serializing_if = "String::is_empty")]
+    pub skip: String,
+    #[serde(rename = "sha256", skip_serializing_if = "String::is_empty")]
+    pub sha256: String,
+    #[serde(rename = "signature")]
+    pub signature: Provenance,
+}
+
+/// Takedown is how asking to shut down one of the thief's addresses went
+/// (Go: alerts.Takedown).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Takedown {
+    #[serde(rename = "kind")]
+    pub kind: String,
+    #[serde(rename = "value")]
+    pub value: String,
+    #[serde(rename = "state")]
+    pub state: String,
+    #[serde(rename = "words")]
+    pub words: String,
+    #[serde(rename = "time", with = "gotime")]
+    pub time: Option<DateTime<Local>>,
+    #[serde(
+        rename = "retryAt",
+        with = "gotime",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub retry_at: Option<DateTime<Local>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +308,26 @@ pub struct Alert {
     /// Mine is what a program caught by the miner trap asked for.
     #[serde(rename = "mine", skip_serializing_if = "Option::is_none")]
     pub mine: Option<Mine>,
+    /// When what it changed was put back (Go's omitzero).
+    #[serde(
+        rename = "undone",
+        with = "gotime",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub undone: Option<DateTime<Local>>,
+    /// The to-do steps you ticked, by step key.
+    #[serde(
+        rename = "ticks",
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_default"
+    )]
+    pub ticks: Vec<String>,
+    #[serde(
+        rename = "takedowns",
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_default"
+    )]
+    pub takedowns: Vec<Takedown>,
 }
 
 // The three answers an autopsy gives to "did it take my real data?".
