@@ -121,10 +121,13 @@ impl Api {
                 if self.selftest {
                     return Err("not during the self-test".into());
                 }
-                to_value(
-                    self.actor
-                        .act(&arg_str(a, 0), &arg_str(a, 1), &arg_str(a, 2)),
-                )
+                let r = self
+                    .actor
+                    .act(&arg_str(a, 0), &arg_str(a, 1), &arg_str(a, 2));
+                if let Some(p) = appapi::act::take_private() {
+                    std::thread::spawn(move || crate::elevate::show_private(&p.title, &p.text));
+                }
+                to_value(r)
             }
             "Progress" => {
                 self.full()?;

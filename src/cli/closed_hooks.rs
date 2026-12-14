@@ -13,17 +13,48 @@ fn missing(what: &str) -> anyhow::Error {
 /// Go: cli.netshieldStatus / readShieldStats: what NetShield blocked lately,
 /// as lines to print under the on/off line.
 pub(super) fn netshield_status() -> anyhow::Result<String> {
-    Err(missing("NetShield's status"))
+    let mut out = Vec::new();
+    let (on, why) = crate::netshield::engaged();
+    out.push(if on {
+        "Lookups go through NetShield.".to_string()
+    } else {
+        format!(
+            "Lookups don't go through NetShield yet{}",
+            if why.is_empty() {
+                String::new()
+            } else {
+                format!(": {why}")
+            }
+        )
+    });
+    if let Some(v) = crate::netshield::load_stats() {
+        out.push(format!(
+            "Blocked today: {}",
+            crate::netshield::blocked_today(&v)
+        ));
+        for b in v.recent.iter().take(10) {
+            out.push(format!("  {} ({})", b.name, b.category));
+        }
+    }
+    Ok(out.join("\n"))
 }
 
 /// Go: cli.netshieldUpdate: fetch the block lists now; the line to print.
 pub(super) fn netshield_update_lists() -> anyhow::Result<String> {
-    Err(missing("Fetching NetShield's lists"))
+    let cfg = crate::config::load_config()?;
+    let cats = cfg.net_shield.categories.clone();
+    if cats.is_empty() {
+        anyhow::bail!("NetShield has no lists on");
+    }
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let (n, r) = crate::netshield::update(&cancel, &cats, true, None);
+    r?;
+    Ok(format!("NetShield's lists are up to date ({n} changed)"))
 }
 
 /// Go: cli.svcForgetShield: clear the recently blocked sites.
 pub(super) fn netshield_forget() -> anyhow::Result<()> {
-    Err(missing("Clearing NetShield's blocked sites"))
+    crate::netshield::forget()
 }
 
 /// Go: netshield.ParseSite: a site's name from what was typed.
@@ -35,17 +66,49 @@ pub(super) fn netshield_parse_site(s: &str) -> anyhow::Result<String> {
 
 /// Go: cli.undoTake: take a copy of the disk now; the line to print.
 pub(super) fn undo_take_copy() -> anyhow::Result<String> {
-    Err(missing("Taking a copy of the disk"))
+    let cfg = crate::config::load_config()?;
+    let u = crate::undo::Undo::real();
+    let _l = u.lock(std::time::Duration::from_secs(30))?;
+    let (made, detail) = u.take(&cfg, "now")?;
+    Ok(if made {
+        format!("Took a copy of the disk. {detail}")
+            .trim()
+            .to_string()
+    } else {
+        detail
+    })
 }
 
 /// Go: cli.undoCmd's list: every copy of the disk, as text.
 pub(super) fn undo_list() -> anyhow::Result<String> {
-    Err(missing("Listing the copies of the disk"))
+    let cfg = crate::config::load_config()?;
+    let copies = crate::undo::Undo::real().all(&cfg)?;
+    if copies.is_empty() {
+        return Ok("No copies of the disk.".into());
+    }
+    Ok(copies
+        .iter()
+        .map(|c| {
+            let when = c
+                .created
+                .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
+                .unwrap_or_default();
+            format!(
+                "{when}  {}  {}{}",
+                c.volume,
+                c.id,
+                if c.ours { "  (ABA)" } else { "" }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 /// Go: cli.undoOff --delete-copies: delete ABA's copies.
 pub(super) fn undo_delete_copies() -> anyhow::Result<()> {
-    Err(missing("Deleting ABA's copies"))
+    let u = crate::undo::Undo::real();
+    let _l = u.lock(std::time::Duration::from_secs(30))?;
+    u.turn_off().map(|_| ())
 }
 
 /// What `undo preview` asks for. (`undo restore` is refused before it gets
@@ -61,9 +124,21 @@ pub(super) struct UndoAsk {
 /// text to print. The preview's digest goes into the answer's details as
 /// `digest` (the window passes it back to restore).
 pub(super) fn undo_plan(ask: &UndoAsk) -> anyhow::Result<String> {
-    let UndoAsk { alert, from, paths } = ask;
-    let _ = (alert, from, paths);
-    Err(missing("Restoring from a copy of the disk"))
+    let cfg = crate::config::load_config()?;
+    let a = if ask.alert.is_empty() {
+        None
+    } else {
+        Some(crate::alerts::load(&ask.alert)?)
+    };
+    let only = ask.paths.first().map(String::as_str).unwrap_or("");
+    let u = crate::undo::Undo::real();
+    let p = crate::undo::plan_for(&u, &cfg, a.as_ref(), &ask.from, only, chrono::Local::now())?;
+    super::json::set_details("digest", &p.digest);
+    let c = &p.counts;
+    Ok(format!(
+        "A restore would put back {} files; {} unsure, {} kept as they are.",
+        c.restore, c.unsure, c.kept
+    ))
 }
 
 // ---- IOC actions (src/autopsy) ----

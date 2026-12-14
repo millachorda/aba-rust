@@ -3,7 +3,7 @@
 //! What the window shows and does (Go: internal/appapi, which upstream doesn't
 //! publish). The window asks for views (`Snapshot`, `Alert`, `Baits`...) and
 //! runs actions; views are built here from config, state and alerts, and
-//! actions run `aba.exe <command> --from-app`, which answers in JSON.
+//! actions run `aba.exe <command> --json --yes`, which answers in JSON.
 //!
 //! The JSON contract (types.rs) is the field layout of upstream's aba-app.exe.
 

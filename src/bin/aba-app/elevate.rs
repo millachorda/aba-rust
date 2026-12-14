@@ -95,3 +95,19 @@ pub fn message(title: &str, text: &str) {
         MessageBoxW(None, PCWSTR(x.as_ptr()), PCWSTR(t.as_ptr()), MB_ICONERROR);
     }
 }
+
+/// show_private shows text only this person should see, in a box of its own
+/// rather than the page (Go: showPrivate).
+pub fn show_private(title: &str, text: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION;
+    let (t, x) = (wide(title), wide(text));
+    // SAFETY: valid null-terminated wide strings.
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(x.as_ptr()),
+            PCWSTR(t.as_ptr()),
+            MB_ICONINFORMATION,
+        );
+    }
+}
