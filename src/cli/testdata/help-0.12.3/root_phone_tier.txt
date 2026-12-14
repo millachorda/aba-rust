@@ -1,0 +1,7 @@
+Which alerts reach your phone
+
+Usage:
+  aba phone tier [info|warn|critical] [flags]
+
+Flags:
+  -h, --help   help for tier

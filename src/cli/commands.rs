@@ -37,7 +37,13 @@ pub(super) fn commands() -> Vec<Command> {
             "trust <alert-id>",
             "It's yours: undo everything, stop alerting about it",
         )
-        .rule(Rule::Exact(1)),
+        .rule(Rule::Exact(1))
+        .bool_flag(
+            "once",
+            None,
+            "undo what ABA did this once, and trust nothing",
+            false,
+        ),
         cmd("kill <alert-id>", "It's malware: end what an alert froze").rule(Rule::Exact(1)),
         cmd("resume <alert-id>", "Let it run again, without trusting it")
             .rule(Rule::Exact(1))
@@ -61,9 +67,10 @@ pub(super) fn commands() -> Vec<Command> {
         .long(WORDS.instant_long)
         .rule(Rule::Max(1)),
         clipboard_cmd(),
-        cmd("phone", "Test your phone alerts")
-            .rule(Rule::NotRunnable)
-            .sub(cmd("test", "Send a test alert to your phone")),
+        super::closed::phone_cmd(
+            cmd("phone", "Phone alerts: test, set up, switch off").rule(Rule::NotRunnable),
+        )
+        .sub(cmd("test", "Send a test alert to your phone")),
         cmd("notify <alert-id>", "")
             .hidden()
             .rule(Rule::Max(1))
@@ -88,10 +95,15 @@ pub(super) fn run(name: &str, m: &ArgMatches) -> Option<anyhow::Result<()>> {
     let a = cobra::args(m);
     let first = a.first().cloned().unwrap_or_default();
     Some(match name {
-        "alerts" => run_alerts(m),
+        "alerts" => match m.subcommand() {
+            Some(("done", sm)) => super::closed::alerts_done(sm),
+            _ => run_alerts(m),
+        },
         "test" => require_admin().and_then(|_| run_test()),
         "doctor" => run_doctor(cobra::boolean(m, "fix")),
-        "learn" => run_learn(cobra::boolean(m, "stop"), cobra::int(m, "extend")),
+        "learn" => super::closed::learn(m)
+            .unwrap_or_else(|| run_learn(cobra::boolean(m, "stop"), cobra::int(m, "extend"))),
+        "trust" if cobra::boolean(m, "once") => super::closed::trust_once(&first),
         "trust" => run_trust(&first),
         "kill" => require_admin().and_then(|_| {
             println!(
@@ -110,6 +122,7 @@ pub(super) fn run(name: &str, m: &ArgMatches) -> Option<anyhow::Result<()>> {
         "clipboard" => run_clipboard(m),
         "phone" => match m.subcommand() {
             Some(("test", _)) => phone_test(),
+            Some((sub, sm)) => super::closed::run_phone(sub, sm),
             _ => Ok(()),
         },
         "notify" => run_notify(&a, cobra::boolean(m, "demo")),
@@ -133,6 +146,7 @@ fn alerts_cmd() -> Command {
         .bool_flag("all", None, "show every alert", false)
         .sub(cmd("show <id>", "Everything about one alert").rule(Rule::Exact(1)))
         .sub(cmd("json <id>", "Raw alert JSON (for scripts)").rule(Rule::Exact(1)))
+        .sub(super::closed::alerts_done_cmd())
 }
 
 fn run_alerts(m: &ArgMatches) -> anyhow::Result<()> {
@@ -191,7 +205,7 @@ fn print_report(rep: &respond::Report) {
     }
 }
 
-fn run_release(args: &[String]) -> anyhow::Result<()> {
+pub(super) fn run_release(args: &[String]) -> anyhow::Result<()> {
     require_admin()?;
     let mut id = String::new();
     if args.len() == 1 {
@@ -580,6 +594,17 @@ fn learn_cmd() -> Command {
     cmd("learn", "Trust several of your apps at once")
         .bool_flag("stop", None, "end learning mode now", false)
         .int_flag("extend", "extend (or restart) learning mode by N days", 0)
+        .int_flag(
+            "days",
+            "learning mode for N days from now (0 ends it), as setup asks",
+            0,
+        )
+        .string_flag(
+            "trust",
+            None,
+            "trust these programs (IDs from `aba learn --json`, comma-separated) without the list",
+            "",
+        )
 }
 
 fn run_learn(stop: bool, extend: i64) -> anyhow::Result<()> {
@@ -773,8 +798,8 @@ fn ignore_cmd() -> Command {
         )
         .sub(
             cmd(
-                "remove <number>",
-                "Remove an ignore rule (number from `ignore list`)",
+                "remove <number | id>",
+                "Remove an ignore rule (its number or [id] from `ignore list`)",
             )
             .rule(Rule::Exact(1)),
         )
@@ -822,6 +847,15 @@ fn run_ignore(m: &ArgMatches) -> anyhow::Result<()> {
             require_admin()?;
             let mut cfg = config::load_config()?;
             let arg = cobra::args(sm)[0].clone();
+            if arg.len() == 12
+                && arg
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            {
+                let d = super::closed_hooks::ignore_remove_id(&arg)?;
+                println!("{} {d}", ui::GOOD.render(ui::ICON_OK));
+                return install::reload();
+            }
             let n = match cobra::parse_int_atoi(&arg) {
                 Some(n) if n >= 1 && (n as usize) <= cfg.ignore.len() => n as usize,
                 _ => return Err(exitf(format!("no rule {arg}"))),
@@ -876,7 +910,13 @@ fn bait_cmd() -> Command {
                 "With a path: that file becomes a bait (created with fake passwords if it doesn't exist).\n\
                  With an ID from `aba bait catalog` (e.g. chrome-profile): that bait is planted.",
             )
-            .rule(Rule::Exact(1)),
+            .rule(Rule::Exact(1))
+            .bool_flag(
+                "file",
+                None,
+                "the argument is a file's path, even if it looks like a catalog ID",
+                false,
+            ),
         )
         .sub(
             cmd("rename", WORDS.rename_short)
@@ -887,6 +927,7 @@ fn bait_cmd() -> Command {
                 )
                 .rule(Rule::NoArgs),
         )
+        .sub(super::closed::bait_replant_cmd())
         .sub(cmd("remove <id>", "Remove a bait").rule(Rule::Exact(1)))
 }
 
@@ -899,7 +940,8 @@ fn run_bait(m: &ArgMatches) -> anyhow::Result<()> {
         "list" => bait_list(),
         "catalog" => bait_catalog(),
         "show" => bait_show(&arg),
-        "add" => bait_add(&arg),
+        "add" => bait_add(&arg, cobra::boolean(sm, "file")),
+        "replant" => super::closed::bait_replant(&arg),
         "rename" => {
             require_admin()?;
             let mut cfg = config::load_config()?;
@@ -1008,10 +1050,10 @@ fn abs(p: &str) -> String {
     paths::join(&[&cwd, p])
 }
 
-fn bait_add(arg: &str) -> anyhow::Result<()> {
+fn bait_add(arg: &str, file: bool) -> anyhow::Result<()> {
     require_admin()?;
     let mut cfg = config::load_config()?;
-    if let Some(spec) = baits::by_id(arg) {
+    if let Some(spec) = baits::by_id(arg).filter(|_| !file) {
         install::add_catalog_bait(&mut cfg, &spec.id)?;
         let d = install::sync_baits(&cfg)?;
         println!(
@@ -1106,7 +1148,7 @@ fn bait_remove(id: &str) -> anyhow::Result<()> {
 
 // ---- phone ----
 
-fn phone_test() -> anyhow::Result<()> {
+pub(super) fn phone_test() -> anyhow::Result<()> {
     require_admin()?;
     let sec = config::load_secrets()?;
     if !sec.phone.enabled() {

@@ -1,0 +1,7 @@
+Clear the list of recently blocked sites
+
+Usage:
+  aba netshield forget [flags]
+
+Flags:
+  -h, --help   help for forget

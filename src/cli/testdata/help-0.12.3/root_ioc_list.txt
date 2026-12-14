@@ -1,0 +1,7 @@
+Number the addresses a caught program was sending to
+
+Usage:
+  aba ioc list <alert-id> [flags]
+
+Flags:
+  -h, --help   help for list

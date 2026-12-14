@@ -19,6 +19,10 @@ pub(super) fn require_admin() -> anyhow::Result<()> {
     if winsec::is_elevated() {
         return Ok(());
     }
+    if super::json::yes() {
+        // guess: the wording; with --yes upstream fails instead of asking.
+        anyhow::bail!("this needs administrator rights");
+    }
     println!();
     println!(
         " {} {}{}",

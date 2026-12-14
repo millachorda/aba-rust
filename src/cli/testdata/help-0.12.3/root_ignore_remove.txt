@@ -1,0 +1,7 @@
+Remove an ignore rule (its number or [id] from `ignore list`)
+
+Usage:
+  aba ignore remove <number | id> [flags]
+
+Flags:
+  -h, --help   help for remove

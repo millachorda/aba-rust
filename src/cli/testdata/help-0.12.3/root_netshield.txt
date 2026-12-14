@@ -1,0 +1,30 @@
+NetShield answers name lookups for sites on the block lists you switch on (malware and
+scams, ads and trackers, adult sites, gambling, and more) with "nowhere", for every program on
+this PC, and passes every other lookup to the DNS servers you already use.
+
+The lists are public (HaGeZi's DNS blocklists), fetched once a day. If ABA's service stops,
+lookups go straight to your DNS servers: your internet never depends on ABA running.
+
+Usage:
+  aba netshield [on|off|status] [flags]
+  aba netshield [command]
+
+Examples:
+  aba netshield on
+  aba netshield lists ads off
+  aba netshield allow example.com
+  aba netshield pause 60
+
+Available Commands:
+  lists       Show the block lists, or switch one on or off
+  allow       Unblock a site (and everything under it)
+  unallow     Let the lists block a site you unblocked again
+  pause       Block nothing for a while (60 minutes unless you say)
+  update      Fetch the block lists now
+  forget      Clear the list of recently blocked sites
+
+Flags:
+  -h, --help                        help for netshield
+      --lists aba netshield lists   with on: the lists to switch on, comma-separated (see aba netshield lists; default: the ones on before, or malware,ads)
+
+Use "aba netshield [command] --help" for more information about a command.

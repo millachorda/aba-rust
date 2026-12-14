@@ -1,0 +1,8 @@
+If you open a bait yourself, Windows lists it under Recent files, and apps like Copilot then read it.
+With this on (the default), ABA removes those shortcuts.
+
+Usage:
+  aba recent [on|off] [flags]
+
+Flags:
+  -h, --help   help for recent

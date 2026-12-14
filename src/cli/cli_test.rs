@@ -649,3 +649,87 @@ fn clap_reads_what_pflag_checked() {
     }
     walk(&new_root());
 }
+
+/// Every `--help` of the shipped 0.12.3 aba.exe (testdata/help-0.12.3, one
+/// file per command path) is printed the same here. `install` still lacks
+/// 0.12.3's --netshield, --undo and --user (install isn't ported to 0.12.3).
+#[test]
+fn help_matches_shipped_0_12_3() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/cli/testdata/help-0.12.3");
+    let mut checked = 0;
+    for e in std::fs::read_dir(&dir).unwrap() {
+        let p = e.unwrap().path();
+        let name = p.file_stem().unwrap().to_str().unwrap().to_string();
+        let Some(path) = name.strip_prefix("root_") else {
+            continue; // root.txt: aba --help, styled for a terminal
+        };
+        if path == "install" {
+            continue;
+        }
+        let mut words: Vec<&str> = path.split('_').collect();
+        words.push("--help");
+        let want = std::fs::read_to_string(&p).unwrap();
+        assert_eq!(printed(&words), want, "{path}");
+        checked += 1;
+    }
+    assert!(checked >= 70, "only {checked} help texts");
+}
+
+/// The window's arguments (appapi Prepare) all parse as commands here.
+#[test]
+fn window_actions_parse() {
+    for line in [
+        &[
+            "preset",
+            "custom",
+            "--warn=freeze",
+            "--critical=freeze,isolate",
+        ][..],
+        &["agents", "off"],
+        &["undo", "set", "--every=8h"],
+        &["undo", "set", "--keep=7d"],
+        &["undo", "set", "--cap=5"],
+        &["undo", "preview", "--", "20260101-120000-abcd"],
+        &["netshield", "lists", "--", "ads", "off"],
+        &["netshield", "pause", "60"],
+        &["netshield", "allow", "--", "example.com"],
+        &["ioc", "bot-report", "--", "20260101-120000-abcd", "3"],
+        &[
+            "alerts",
+            "done",
+            "--undo",
+            "--",
+            "20260101-120000-abcd",
+            "0123456789ab",
+        ],
+        &["bait", "add", "--file", "--", r"D:\x\y.txt"],
+        &["bait", "replant", "--", "aws"],
+        &["phone", "set"],
+        &["phone", "weekly", "on"],
+        &["phone", "tier", "warn"],
+        &["update", "channel", "beta"],
+        &["update", "auto", "on"],
+        &["update", "--check"],
+        &["learn", "--days=3"],
+        &["learn", "--trust=0123456789ab"],
+        &["trust", "--once", "--", "20260101-120000-abcd"],
+        &["export-ioc", "--downloads", "--", "20260101-120000-abcd"],
+        &["autopsy", "--now", "--", "20260101-120000-abcd"],
+        &["doctor", "--fix"],
+        &["uninstall", "--purge", "--from-app"],
+        &["canary", "on"],
+        &["tray", "off"],
+        &["open-at-startup", "on"],
+        &["recent", "on"],
+        &[
+            "clipboard",
+            "key",
+            "--",
+            "0x0123456789abcdef0123456789abcdef01234567",
+        ],
+        &["ignore", "remove", "--", "0123456789ab"],
+    ] {
+        let m = runs(line);
+        assert_eq!(m.subcommand_name(), Some(line[0]), "{line:?}");
+    }
+}

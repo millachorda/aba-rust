@@ -1,0 +1,7 @@
+Show the block lists, or switch one on or off
+
+Usage:
+  aba netshield lists [<list> on|off] [flags]
+
+Flags:
+  -h, --help   help for lists

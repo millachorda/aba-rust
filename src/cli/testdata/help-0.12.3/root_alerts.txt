@@ -1,0 +1,16 @@
+What touched your baits
+
+Usage:
+  aba alerts [flags]
+  aba alerts [command]
+
+Available Commands:
+  show        Everything about one alert
+  json        Raw alert JSON (for scripts)
+  done        Tick off a step of what to do after a catch
+
+Flags:
+      --all    show every alert
+  -h, --help   help for alerts
+
+Use "aba alerts [command] --help" for more information about a command.

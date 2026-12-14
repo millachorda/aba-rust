@@ -1,0 +1,9 @@
+Instant freeze holds every bait with a Windows oplock. When a program opens one, Windows
+pauses it inside the open; ABA works out who it is and, if it's suspicious, freezes it
+before it reads anything. The normal detection keeps running as a backup.
+
+Usage:
+  aba instant [on|off] [flags]
+
+Flags:
+  -h, --help   help for instant

@@ -50,6 +50,12 @@ pub(super) fn commands() -> Vec<Command> {
                     .default_value("")
                     .hide_default_value(true)
                     .help("where to write it (default: aba-ioc-<alert id>.json here)"),
+            )
+            .arg(
+                Arg::new("downloads")
+                    .long("downloads")
+                    .action(ArgAction::SetTrue)
+                    .help("write it to the protected person's Downloads folder, under a new name (never over a file)"),
             ),
         Command::new("recorder")
             .about("Note who opens your real passwords, cookies and keys, for after a catch")
@@ -198,6 +204,12 @@ fn export_ioc_cmd(m: &ArgMatches) -> anyhow::Result<()> {
         .map(|c| c.user.profile)
         .unwrap_or_default();
     let b = autopsy::marshal_ioc(&autopsy::make_ioc(&a, &home))?;
+    if m.get_flag("downloads") {
+        let p = super::closed_hooks::export_ioc_to_downloads(&a.id)?;
+        super::json::set_details("path", &p);
+        println!("{} Wrote {p}", GOOD.render(ICON_OK));
+        return Ok(());
+    }
     let mut out = arg(m, "output").to_string();
     if out.is_empty() {
         out = format!("aba-ioc-{}.json", a.id);

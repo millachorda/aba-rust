@@ -1,0 +1,10 @@
+Only Telegram can shut a bot down. This writes the email for its abuse desk (abuse@telegram.org) about the
+n-th address of `aba ioc list <alert-id>`: the bot's ID and token and the program's fingerprint, nothing of
+yours. ABA sends nothing: you send it, from any device. (ABA never uses the bot's token: an outsider can't
+delete a bot, and logging it out only keeps it off Telegram for ten minutes.)
+
+Usage:
+  aba ioc bot-report <alert-id> <n> [flags]
+
+Flags:
+  -h, --help   help for bot-report

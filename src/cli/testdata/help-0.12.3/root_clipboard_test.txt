@@ -1,0 +1,9 @@
+Starts a harmless fake clipper from your Temp folder and has ABA put a bait out right away,
+instead of waiting until nobody is using the PC. Don't touch the mouse or keyboard for a few
+seconds while it runs. Your clipboard is put back afterwards.
+
+Usage:
+  aba clipboard test [flags]
+
+Flags:
+  -h, --help   help for test

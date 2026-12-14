@@ -1,0 +1,9 @@
+Ticks off step <step> of the alert's "Do these now" (its number, as aba alerts show and aba autopsy print
+them, or the step's ID from the app). --undo takes the tick away. The ticks are kept in the alert.
+
+Usage:
+  aba alerts done <alert-id> <step> [flags]
+
+Flags:
+  -h, --help   help for done
+      --undo   take the tick away

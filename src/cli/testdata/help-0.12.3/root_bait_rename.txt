@@ -1,0 +1,9 @@
+ABA is open source, so the names it gives baits are no secret: every install picks its own from what file
+grabbers look for. This picks again: baits whose name changes are removed and planted under the new one.
+Baits you added yourself, and fake profiles inside your browsers, stay where they are.
+
+Usage:
+  aba bait rename [flags]
+
+Flags:
+  -h, --help   help for rename

@@ -1,0 +1,23 @@
+Clippers are malware that swap a crypto wallet address you copied for the attacker's, so
+the money you send goes to them. With this on, while nobody is using the PC, ABA now and
+then puts a bait wallet address on the clipboard for a few seconds and watches it. If a
+program swaps it, that program is a clipper: it's frozen, cut off and you're alerted.
+
+Your clipboard is put back right after. The bait never shows up in clipboard history.
+It is a real address that ABA made and holds the key to, so a clipper that checks
+addresses can't tell it apart, and nothing sent to it would be lost (`aba clipboard key`).
+Plain text on the clipboard is saved and put back; while it holds anything else (files,
+pictures), no bait.
+
+Usage:
+  aba clipboard [on|off|test] [flags]
+  aba clipboard [command]
+
+Available Commands:
+  key         The private key of a bait address, should anything ever be sent to one
+  test        Watch it catch a harmless fake clipper
+
+Flags:
+  -h, --help   help for clipboard
+
+Use "aba clipboard [command] --help" for more information about a command.

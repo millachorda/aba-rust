@@ -354,7 +354,7 @@ struct PhoneSetting {
 /// Go: config.PhoneConfig.Check, the part this side can tell.
 // guess: upstream's Check also tests the ntfy server, the Discord webhook's
 // host, the Pushover keys' shape and the email addresses; aba.exe checks again.
-fn phone_check(p: &PhoneConfig) -> Result<(), String> {
+pub fn phone_check(p: &PhoneConfig) -> Result<(), String> {
     let missing = |what: &str| Err(format!("{what} is missing"));
     match p.kind.as_str() {
         "ntfy" if p.ntfy.topic.is_empty() => missing("the ntfy topic"),

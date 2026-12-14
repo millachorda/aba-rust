@@ -1,0 +1,7 @@
+Everything about one alert
+
+Usage:
+  aba alerts show <id> [flags]
+
+Flags:
+  -h, --help   help for show

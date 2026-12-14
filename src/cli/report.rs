@@ -42,7 +42,7 @@ pub(super) fn commands() -> Vec<Command> {
             .about("Every caught program's report, newest first, in your web browser")
             .long_about(
                 "Opens the list of ABA's reports in your web browser, newest first: pick one to see it whole.\n\
-                 The Start menu's \"ABA reports\" opens the same list. The page isn't saved anywhere.",
+                 On Windows, the Start menu's \"ABA\" (the app) or \"ABA reports\" opens the same list. The page isn't saved anywhere.",
             )
             .arg(no_browser_flag()),
     ]

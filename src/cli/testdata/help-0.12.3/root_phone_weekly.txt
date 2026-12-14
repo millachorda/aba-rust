@@ -1,0 +1,10 @@
+Once a week (Sunday evening, or when this PC is next on), one short message to the phone alerts you set
+up: how many baits are armed, what was caught, what NetShield blocked. Counts only: never a file, a
+program's name or a site. It comes whichever alerts you chose to get, since you asked for it. Off unless
+switched on, and only with phone alerts set up.
+
+Usage:
+  aba phone weekly [on|off] [flags]
+
+Flags:
+  -h, --help   help for weekly

@@ -1,0 +1,7 @@
+Print a bait's contents without opening (tripping) it
+
+Usage:
+  aba bait show <id> [flags]
+
+Flags:
+  -h, --help   help for show

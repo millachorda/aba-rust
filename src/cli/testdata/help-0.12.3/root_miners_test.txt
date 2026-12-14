@@ -1,0 +1,9 @@
+Starts a harmless fake miner from your Temp folder. It looks up a real mining pool's name, which
+the trap points at ABA's fake pool, and logs in there. Nothing leaves this PC: it connects only
+once the name has led to the fake pool.
+
+Usage:
+  aba miners test [flags]
+
+Flags:
+  -h, --help   help for test

@@ -1,0 +1,19 @@
+Canary tokens are fake AWS keys and a link, made with the free canarytokens.org service and hidden in
+your baits. If a stealer gets away with your files and uses them later, you get an email, even if this
+computer never got the chance to warn you. Your email address is shared with canarytokens.org.
+
+`aba canary on --email you@example.com` makes them (or the address as JSON on standard input:
+{"email": "you@example.com"}). Baits planted from then on carry them. Once made, a token can only be
+switched off at canarytokens.org.
+
+Usage:
+  aba canary [on] [flags]
+  aba canary [command]
+
+Available Commands:
+  on          Make canary tokens that email this address
+
+Flags:
+  -h, --help   help for canary
+
+Use "aba canary [command] --help" for more information about a command.

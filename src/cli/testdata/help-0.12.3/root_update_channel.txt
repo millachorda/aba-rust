@@ -1,0 +1,15 @@
+On the beta channel, this PC also gets betas: new versions a few days before everyone
+else, signed and checked exactly like releases. When the release comes out, it moves to it.
+Back on stable, a PC that runs a beta stays on it until a release at least as new is out:
+ABA never installs an older version.
+
+Usage:
+  aba update channel [stable|beta] [flags]
+
+Examples:
+  aba update channel
+  aba update channel beta
+  aba update channel stable
+
+Flags:
+  -h, --help   help for channel

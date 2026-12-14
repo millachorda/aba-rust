@@ -1,0 +1,9 @@
+Takes the bait away and plants it again under the same name, with new fake passwords, keys and tokens (for
+the same fake person). After a catch, the thief has the old ones. Only a bait whose files are all ABA's, as
+ABA left them: a file of yours, or one something rewrote since, is never written over.
+
+Usage:
+  aba bait replant <id> [flags]
+
+Flags:
+  -h, --help   help for replant

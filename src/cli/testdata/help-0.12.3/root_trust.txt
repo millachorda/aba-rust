@@ -1,0 +1,8 @@
+It's yours: undo everything, stop alerting about it
+
+Usage:
+  aba trust <alert-id> [flags]
+
+Flags:
+  -h, --help   help for trust
+      --once   undo what ABA did this once, and trust nothing

@@ -1,0 +1,7 @@
+Raw alert JSON (for scripts)
+
+Usage:
+  aba alerts json <id> [flags]
+
+Flags:
+  -h, --help   help for json

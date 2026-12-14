@@ -1,0 +1,24 @@
+With ransomware undo on, ABA keeps the system's own point-in-time copies of your disk (Windows:
+shadow copies, the kind System Restore makes; Mac: APFS snapshots). After ABA stops ransomware,
+it shows which of your files the attack changed and puts them back as they were before it started.
+
+It uses disk space, so it's off until you turn it on. ABA never deletes copies it didn't make.
+Ransomware running as administrator can delete the copies; ABA tells you if that happens.
+
+Usage:
+  aba undo [on|off] [flags]
+  aba undo [command]
+
+Available Commands:
+  on          Turn it on (and take the first copy)
+  off         Turn it off (ABA's copies age out by themselves)
+  set         Change how often copies are taken, how long they're kept, how much room they take
+  now         Take a copy now
+  list        Every copy of your disk on this PC (ABA's and the system's)
+  preview     What a restore would do, changing nothing (the dry run)
+  restore     Put back the files an attack changed (asks first)
+
+Flags:
+  -h, --help   help for undo
+
+Use "aba undo [command] --help" for more information about a command.

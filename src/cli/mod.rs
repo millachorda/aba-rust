@@ -5,11 +5,14 @@
 //! output is the same. Each file has `commands()` (its top-level commands)
 //! and `run(name, matches)` (None: not one of its commands).
 
+mod closed;
+mod closed_hooks;
 mod cobra;
 mod commands;
 mod elevate;
 mod elevate_windows;
 mod install;
+mod json;
 mod update;
 mod words_windows;
 
@@ -66,11 +69,12 @@ pub(crate) fn version() -> &'static str {
 pub fn execute() -> i32 {
     service::set_version(version());
     let root = new_root();
-    let argv: Vec<String> = std::env::args_os()
+    let mut argv: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    let res = match cobra::parse(&root, &argv, &root_help) {
+    json::take_flags(&mut argv);
+    let go = || match cobra::parse(&root, &argv, &root_help) {
         Ok(Invocation::Print(s)) => {
             print!("{s}");
             Ok(())
@@ -82,6 +86,13 @@ pub fn execute() -> i32 {
         Ok(Invocation::Run(m)) => run(&m),
         Err(e) => Err(e),
     };
+    if json::json() {
+        // The window reads one line of JSON: what was printed becomes its message.
+        let (res, printed) = json::capture(go);
+        json::print_json(&printed, res.as_ref().err());
+        return i32::from(res.is_err());
+    }
+    let res = go();
     let mut code = 0;
     if let Err(e) = res
         && e.downcast_ref::<ErrRelaunched>().is_none()
@@ -116,6 +127,7 @@ const GROUPED: [(&str, &[&str]); 3] = [
             "reports",
             "autopsy",
             "export-ioc",
+            "ioc",
         ],
     ),
     (
@@ -126,11 +138,19 @@ const GROUPED: [(&str, &[&str]); 3] = [
             "update",
             "bait",
             "ignore",
+            "preset",
             "instant",
             "recorder",
+            "agents",
             "clipboard",
             "miners",
+            "undo",
+            "netshield",
             "phone",
+            "canary",
+            "recent",
+            "tray",
+            "open-at-startup",
             "uninstall",
         ],
     ),
@@ -187,6 +207,7 @@ fn modules_commands() -> Vec<Command> {
     let mut all = Vec::new();
     all.extend(commands());
     all.extend(commands::commands());
+    all.extend(closed::commands());
     all.extend(install::commands());
     all.extend(update::commands());
     all.extend(autopsy::commands());
@@ -280,9 +301,10 @@ fn run(m: &ArgMatches) -> anyhow::Result<()> {
             _ => ui::run_dashboard(false),
         };
     };
-    let runs: [RunFn; 10] = [
+    let runs: [RunFn; 11] = [
         run_root_cmds,
         commands::run,
+        closed::run,
         install::run,
         update::run,
         autopsy::run,

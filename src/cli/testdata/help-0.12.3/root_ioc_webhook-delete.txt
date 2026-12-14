@@ -1,0 +1,9 @@
+Deletes the n-th address of `aba ioc list <alert-id>`, which must be a Discord webhook: one DELETE request to
+the webhook's own address, which Discord allows anyone holding it to make. Nothing of yours is sent. What
+happened is kept in the alert (deleted, already gone, failed, or Discord asked to wait).
+
+Usage:
+  aba ioc webhook-delete <alert-id> <n> [flags]
+
+Flags:
+  -h, --help   help for webhook-delete

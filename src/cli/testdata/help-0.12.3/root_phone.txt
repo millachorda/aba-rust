@@ -1,0 +1,16 @@
+Phone alerts: test, set up, switch off
+
+Usage:
+  aba phone [command]
+
+Available Commands:
+  set         Set up phone alerts from JSON on standard input
+  off         No more phone alerts
+  tier        Which alerts reach your phone
+  weekly      A short summary on your phone once a week
+  test        Send a test alert to your phone
+
+Flags:
+  -h, --help   help for phone
+
+Use "aba phone [command] --help" for more information about a command.

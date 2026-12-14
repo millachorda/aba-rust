@@ -1,0 +1,7 @@
+Whether updates install themselves
+
+Usage:
+  aba update auto [on|off] [flags]
+
+Flags:
+  -h, --help   help for auto

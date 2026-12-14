@@ -1,0 +1,7 @@
+Remove a bait
+
+Usage:
+  aba bait remove <id> [flags]
+
+Flags:
+  -h, --help   help for remove

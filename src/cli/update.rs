@@ -17,11 +17,14 @@ pub(super) fn commands() -> Vec<Command> {
     vec![
         cmd("update", "Install the latest signed version")
             .long(
-                "Checks GitHub for a newer release. Updates are only installed if the release is signed\n\
+                "Checks update.abetterantivirus.com for a newer release. Updates are only installed if the release is signed\n\
                  with A Better Antivirus' release key and the download matches its signed checksum.\n\
-                 Automatic updates can be turned on or off with `aba configure`.",
+                 Automatic updates can be turned on or off with `aba configure`.\n\
+                 `aba update channel beta` also takes betas, a few days before everyone else.",
             )
-            .example("  aba update\n  aba update --check")
+            .example("  aba update\n  aba update --check\n  aba update channel beta")
+            .sub(super::closed::update_auto_cmd())
+            .sub(super::closed::update_channel_cmd())
             .bool_flag("check", None, "only check, don't install", false)
             .bool_flag("yes", Some('y'), "don't ask for confirmation", false)
             // Run by the service, as the new (already verified) binary: it
@@ -41,6 +44,7 @@ pub(super) fn run(name: &str, m: &ArgMatches) -> Option<anyhow::Result<()>> {
     }
     Some(match m.subcommand() {
         Some(("apply", sm)) => apply(&cobra::string(sm, "file"), &cobra::string(sm, "from")),
+        Some((sub @ ("auto" | "channel"), sm)) => super::closed::run_update_sub(sub, sm),
         _ => run_update(cobra::boolean(m, "check"), cobra::boolean(m, "yes")),
     })
 }

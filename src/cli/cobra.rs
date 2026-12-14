@@ -96,6 +96,7 @@ pub(super) trait CmdExt {
     fn string_flag(self, name: &str, short: Option<char>, usage: &str, def: &str) -> Self;
     fn int_flag(self, name: &str, usage: &str, def: i64) -> Self;
     fn strings_flag(self, name: &str, usage: &str) -> Self;
+    fn string_array_flag(self, name: &str, usage: &str) -> Self;
 }
 
 impl CmdExt for Command {
@@ -156,6 +157,18 @@ impl CmdExt for Command {
                 .allow_hyphen_values(true)
                 .value_delimiter(',')
                 .value_name("strings")
+                .action(ArgAction::Append)
+                .help(usage.to_string()),
+        )
+    }
+    /// pflag's StringArray: each use one value, commas kept.
+    fn string_array_flag(self, name: &str, usage: &str) -> Command {
+        self.arg(
+            Arg::new(name.to_string())
+                .long(name.to_string())
+                .num_args(1)
+                .allow_hyphen_values(true)
+                .value_name("stringArray")
                 .action(ArgAction::Append)
                 .help(usage.to_string()),
         )
@@ -726,6 +739,7 @@ fn flag_type(a: &Arg) -> &'static str {
         Some("string") => "string",
         Some("int") => "int",
         Some("strings") => "strings",
+        Some("stringArray") => "stringArray",
         _ => match a.get_action() {
             ArgAction::SetTrue | ArgAction::SetFalse => "bool",
             ArgAction::Append => "strings",
@@ -1042,6 +1056,7 @@ fn unquote_usage(usage: &str, ty: &str) -> (String, String) {
     let name = match ty {
         "bool" => "",
         "strings" => "strings",
+        "stringArray" => "stringArray",
         t => t,
     };
     (name.to_string(), usage.to_string())

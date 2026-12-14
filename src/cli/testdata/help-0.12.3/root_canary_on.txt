@@ -1,0 +1,8 @@
+Make canary tokens that email this address
+
+Usage:
+  aba canary on [flags]
+
+Flags:
+      --email string   where canarytokens.org writes (else read as JSON on standard input)
+  -h, --help           help for on

@@ -1,0 +1,9 @@
+With a path: that file becomes a bait (created with fake passwords if it doesn't exist).
+With an ID from `aba bait catalog` (e.g. chrome-profile): that bait is planted.
+
+Usage:
+  aba bait add <path | catalog id> [flags]
+
+Flags:
+      --file   the argument is a file's path, even if it looks like a catalog ID
+  -h, --help   help for add

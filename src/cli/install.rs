@@ -96,6 +96,14 @@ pub(super) fn uninstall_cmd() -> Command {
     cmd("uninstall", WORDS.uninstall_short)
         .bool_flag("purge", None, "also delete alert history and logs", false)
         .bool_flag("yes", Some('y'), "don't ask for confirmation", false)
+        // 0.12.3: the window's uninstall, which stays open to show what's left.
+        .bool_flag(
+            "from-app",
+            None,
+            "asked for in the ABA app (which stays open to show what's left to do)",
+            false,
+        )
+        .mut_arg("from-app", |a| a.hide(true))
 }
 
 pub(super) fn commands() -> Vec<Command> {
@@ -371,7 +379,7 @@ pub(super) fn render_done_card(cfg: &Config, st: &State, sec: &Secrets, first: b
 }
 
 /// Says in a few words what happens to a critical reader.
-fn response_line(cfg: &Config) -> String {
+pub(super) fn response_line(cfg: &Config) -> String {
     let acts = cfg
         .responses
         .get(&config::TIER_CRITICAL)

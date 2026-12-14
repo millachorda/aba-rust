@@ -1,0 +1,14 @@
+Programs you trust to touch baits
+
+Usage:
+  aba ignore [command]
+
+Available Commands:
+  list        Show ignore rules
+  add         Ignore a program (globs: * within a folder, ** across folders)
+  remove      Remove an ignore rule (its number or [id] from `ignore list`)
+
+Flags:
+  -h, --help   help for ignore
+
+Use "aba ignore [command] --help" for more information about a command.

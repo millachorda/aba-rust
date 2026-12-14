@@ -1,0 +1,9 @@
+ABA's icon sits in the corner of the taskbar, next to the clock, for everyone who signs in to this PC:
+it shows at a glance whether you're protected or something was caught, and opens ABA. On unless
+switched off. (Windows may tuck it under the ^ arrow: drag it out to keep it in sight.)
+
+Usage:
+  aba tray [on|off] [flags]
+
+Flags:
+  -h, --help   help for tray

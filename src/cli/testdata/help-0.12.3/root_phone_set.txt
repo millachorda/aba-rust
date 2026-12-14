@@ -1,0 +1,15 @@
+Reads phone alerts' settings as JSON on standard input, saves them and sends a test.
+A secret left out (token, webhook, keys, password) keeps the one saved now, if phone alerts
+already go the same way. The guided way is `aba configure`.
+
+Usage:
+  aba phone set [flags]
+
+Examples:
+  echo {"kind":"ntfy","ntfy":{"topic":"my-secret-topic"}} | aba phone set
+  aba phone set < discord.json      {"kind":"discord","discord":{"webhookUrl":"<the webhook address you copied from Discord>"}}
+  aba phone set < email.json        {"kind":"email","email":{"host":"smtp.gmail.com","port":587,"username":"…","password":"…","to":"me@example.com"},"minTier":"critical"}
+
+Flags:
+  -h, --help      help for set
+      --no-test   don't send a test alert

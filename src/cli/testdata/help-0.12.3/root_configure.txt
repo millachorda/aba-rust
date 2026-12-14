@@ -1,0 +1,7 @@
+Change baits, response, phone alerts, updates
+
+Usage:
+  aba configure [flags]
+
+Flags:
+  -h, --help   help for configure

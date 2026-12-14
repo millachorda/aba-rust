@@ -1,0 +1,11 @@
+Put back the files an attack changed (asks first)
+
+Usage:
+  aba undo restore [alert-id] [flags]
+
+Flags:
+      --from string        restore from this copy (see aba undo list) instead of the automatic choice
+  -h, --help               help for restore
+      --path stringArray   only this file or folder (may be given more than once)
+      --plan string        the preview's digest: restore only if a fresh look finds exactly that (the app passes it)
+      --unsure             also restore the files that changed while it ran without looking encrypted

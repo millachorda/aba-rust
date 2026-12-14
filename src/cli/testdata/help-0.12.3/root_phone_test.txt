@@ -1,0 +1,7 @@
+Send a test alert to your phone
+
+Usage:
+  aba phone test [flags]
+
+Flags:
+  -h, --help   help for test

@@ -1,0 +1,7 @@
+It's malware: end what an alert froze
+
+Usage:
+  aba kill <alert-id> [flags]
+
+Flags:
+  -h, --help   help for kill

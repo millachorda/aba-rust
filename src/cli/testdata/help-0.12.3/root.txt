@@ -1,0 +1,48 @@
+
+ ▄▀█ █▄▄ ▄▀█   A Better Antivirus
+ █▀█ █▄█ █▀█   it's not an antivirus. it's a better one.
+
+ Plants fake passwords, wallets and app data that honest software has no reason
+ to read. When something goes for them, ABA freezes it, cuts its internet and tells you.
+
+ Everyday
+   aba status                                  Live dashboard (same as plain aba)
+   aba alerts                                  What touched your baits
+   aba test                                    Watch it catch a harmless fake stealer
+   aba doctor                                  Check that everything is armed (--fix repairs)
+   aba learn                                   Trust several of your apps at once
+
+ When something trips
+   aba trust <alert-id>                        It's yours: undo everything, stop alerting about it
+   aba kill <alert-id>                         It's malware: end what an alert froze
+   aba resume <alert-id>                       Let it run again, without trusting it
+   aba release [alert-id]                      Undo everything: reconnect, unfreeze, unblock
+   aba report <alert-id>                       A caught program's full report, as a page in your web browser
+   aba reports                                 Every caught program's report, newest first, in your web browser
+   aba autopsy <alert-id>                      Did it take your real data? Everything ABA found about a caught program
+   aba export-ioc <alert-id>                   Write a file of what's safe to share about a caught program
+   aba ioc                                     Where a caught program was sending, and shutting its webhook down
+
+ Setup
+   aba install                                 Set it up, or repair it
+   aba configure                               Change baits, response, phone alerts, updates
+   aba update                                  Install the latest signed version
+   aba bait                                    See, add or remove baits
+   aba ignore                                  Programs you trust to touch baits
+   aba preset [alert|balanced|strict|custom]   How ABA responds when something takes a bait
+   aba instant [on|off]                        Freeze readers the moment they open a bait
+   aba recorder [on|off]                       Note who opens your real passwords, cookies and keys, for after a catch
+   aba agents [on|off]                         Trust AI coding agents (Claude Code, Codex, Cursor…) going through your files
+   aba clipboard [on|off|test]                 Detect clippers with a fake wallet address on the clipboard
+   aba miners [on|off|test]                    Detect hidden crypto miners with a fake mining pool
+   aba undo [on|off]                           Ransomware undo: copies of your files to restore after a catch
+   aba netshield [on|off|status]               Block malware, ads and trackers for every app (DNS filter)
+   aba phone                                   Phone alerts: test, set up, switch off
+   aba canary [on]                             Canary tokens: baits that email you when someone uses them
+   aba recent [on|off]                         Keep baits out of your Recent files
+   aba tray [on|off]                           ABA's icon in the taskbar's corner
+   aba open-at-startup [on|off]                Open ABA's window as you sign in
+   aba uninstall                               Remove it and every bait, restoring Windows
+
+ Run aba on its own for the live dashboard, and aba <command> --help for details.
+

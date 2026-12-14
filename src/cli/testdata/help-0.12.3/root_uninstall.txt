@@ -1,0 +1,9 @@
+Remove it and every bait, restoring Windows
+
+Usage:
+  aba uninstall [flags]
+
+Flags:
+  -h, --help    help for uninstall
+      --purge   also delete alert history and logs
+  -y, --yes     don't ask for confirmation

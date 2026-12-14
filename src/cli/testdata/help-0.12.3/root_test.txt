@@ -1,0 +1,8 @@
+Copies ABA to your Temp folder (where stealers run from) and reads a bait with it.
+You'll see the detection, the freeze and the popup. The network is never touched during a test.
+
+Usage:
+  aba test [flags]
+
+Flags:
+  -h, --help   help for test

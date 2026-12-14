@@ -1,0 +1,7 @@
+Every bait ABA knows and whether it fits this PC
+
+Usage:
+  aba bait catalog [flags]
+
+Flags:
+  -h, --help   help for catalog

@@ -1,0 +1,7 @@
+Fetch the block lists now
+
+Usage:
+  aba netshield update [flags]
+
+Flags:
+  -h, --help   help for update

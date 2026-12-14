@@ -1,0 +1,7 @@
+Undo everything: reconnect, unfreeze, unblock
+
+Usage:
+  aba release [alert-id] [flags]
+
+Flags:
+  -h, --help   help for release

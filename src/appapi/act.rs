@@ -72,6 +72,9 @@ pub fn take_private() -> Option<Private> {
     PRIVATE.lock().ok()?.take()
 }
 
+/// What undo-restore answers until the restore is safe in this port.
+pub const RESTORE_MISSING: &str = "Restore isn't available in this build yet.";
+
 /// How long an action may take (Go: the timeouts in Actor.Act).
 pub fn timeout(kind: &str) -> Duration {
     Duration::from_secs(match kind {
@@ -135,6 +138,12 @@ impl Actor {
             Ok(p) => p,
             Err(e) => return (fail(e), None),
         };
+        if kind == "undo-restore" {
+            // The restore isn't safe in this port yet (owner check, ACLs and
+            // attributes aren't ported, and it would run as administrator in
+            // folders the user can write to): never run it.
+            return (fail(RESTORE_MISSING), None);
+        }
         let Ok(_busy) = RUN.try_lock() else {
             return (
                 fail("ABA is still busy with the last thing you asked. Try again in a moment."),

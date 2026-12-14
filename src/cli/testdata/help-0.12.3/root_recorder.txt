@@ -1,0 +1,9 @@
+The flight recorder quietly notes which program opens your real browser data, wallets and keys,
+and keeps that in memory. It never alerts on its own: after ABA catches a stealer, it's how ABA
+can tell whether the stealer had already been at the real thing. On unless you switch it off.
+
+Usage:
+  aba recorder [on|off] [flags]
+
+Flags:
+  -h, --help   help for recorder

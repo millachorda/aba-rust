@@ -1,0 +1,7 @@
+Unblock a site (and everything under it)
+
+Usage:
+  aba netshield allow <site> [flags]
+
+Flags:
+  -h, --help   help for allow

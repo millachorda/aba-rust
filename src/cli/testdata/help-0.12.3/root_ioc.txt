@@ -1,0 +1,19 @@
+The addresses the autopsy found a caught program sending to, numbered (aba ioc list <alert-id>).
+
+A Discord webhook can be deleted by whoever has its address: aba ioc webhook-delete <alert-id> <n> does that,
+with one request to Discord and nothing of yours in it, and the thief's program can't send there any more.
+A Telegram bot can only be shut down by Telegram: aba ioc bot-report <alert-id> <n> writes the report for you
+to send. ABA never uses the bot's key itself.
+
+Usage:
+  aba ioc [command]
+
+Available Commands:
+  list           Number the addresses a caught program was sending to
+  webhook-delete Delete the Discord webhook a caught program was sending to
+  bot-report     Write a report for Telegram about the bot a caught program was sending to
+
+Flags:
+  -h, --help   help for ioc
+
+Use "aba ioc [command] --help" for more information about a command.

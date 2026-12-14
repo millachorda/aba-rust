@@ -1,0 +1,8 @@
+Opens ABA's window each time someone signs in to this PC, the usual way: Windows asks for
+administrator rights first. Off unless switched on.
+
+Usage:
+  aba open-at-startup [on|off] [flags]
+
+Flags:
+  -h, --help   help for open-at-startup

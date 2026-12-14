@@ -1,0 +1,24 @@
+Checks update.abetterantivirus.com for a newer release. Updates are only installed if the release is signed
+with A Better Antivirus' release key and the download matches its signed checksum.
+Automatic updates can be turned on or off with `aba configure`.
+`aba update channel beta` also takes betas, a few days before everyone else.
+
+Usage:
+  aba update [flags]
+  aba update [command]
+
+Examples:
+  aba update
+  aba update --check
+  aba update channel beta
+
+Available Commands:
+  auto        Whether updates install themselves
+  channel     Get new versions early (beta), or releases only (stable)
+
+Flags:
+      --check   only check, don't install
+  -h, --help    help for update
+  -y, --yes     don't ask for confirmation
+
+Use "aba update [command] --help" for more information about a command.

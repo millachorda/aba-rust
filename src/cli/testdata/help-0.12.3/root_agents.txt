@@ -1,0 +1,11 @@
+AI coding agents read and search your files, and so do the shells and tools they start: to ABA
+that looks like a stealer going through your baits. Signed agents (and the global npm installs
+of Codex, Claude Code and Gemini CLI, typed at a terminal) are trusted: their reads are noted
+quietly and never frozen. Anything else in the chain is still judged. Off: agents are judged
+like any other program. On unless you switch it off.
+
+Usage:
+  aba agents [on|off] [flags]
+
+Flags:
+  -h, --help   help for agents

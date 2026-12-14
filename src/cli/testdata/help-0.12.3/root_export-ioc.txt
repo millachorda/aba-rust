@@ -1,0 +1,14 @@
+Writes a local file with the caught program's fingerprint (SHA-256, file name, where it was, with your
+home folder written as ~), where it was sending (bot tokens, webhooks, addresses in its own file,
+connections), and the attacker's wallet when a clipper was caught. Nothing of yours: no file contents,
+no memory, no user name, no addresses that could be from your own data.
+
+Nothing is sent anywhere. Sharing the file (with your antivirus vendor, a CERT, abuse desks) is up to you.
+
+Usage:
+  aba export-ioc <alert-id> [flags]
+
+Flags:
+      --downloads       write it to the protected person's Downloads folder, under a new name (never over a file)
+  -h, --help            help for export-ioc
+  -o, --output string   where to write it (default: aba-ioc-<alert id>.json here)

@@ -1,0 +1,19 @@
+Hidden crypto miners use your PC to make money for someone else. To be paid, a miner has to
+reach a mining pool, and nearly all of them use a few dozen public pools. With this on, those
+pools' names lead to a fake pool on this PC. A program that logs in there to mine is frozen,
+cut off and you're alerted, with the wallet it mines for and where it came from.
+
+Only the pools' names are changed, nothing else, and nothing is sent anywhere. The pools'
+websites don't open while it's on. If you mine on purpose, turn it off.
+
+Usage:
+  aba miners [on|off|test] [flags]
+  aba miners [command]
+
+Available Commands:
+  test        Watch it catch a harmless fake miner
+
+Flags:
+  -h, --help   help for miners
+
+Use "aba miners [command] --help" for more information about a command.

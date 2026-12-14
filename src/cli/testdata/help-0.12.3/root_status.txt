@@ -1,0 +1,8 @@
+Live dashboard (same as plain aba)
+
+Usage:
+  aba status [flags]
+
+Flags:
+  -h, --help   help for status
+      --once   print once instead of a live view

@@ -1,0 +1,7 @@
+Planted baits and their health
+
+Usage:
+  aba bait list [flags]
+
+Flags:
+  -h, --help   help for list

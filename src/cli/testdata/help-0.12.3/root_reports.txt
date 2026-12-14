@@ -1,0 +1,9 @@
+Opens the list of ABA's reports in your web browser, newest first: pick one to see it whole.
+On Windows, the Start menu's "ABA" (the app) or "ABA reports" opens the same list. The page isn't saved anywhere.
+
+Usage:
+  aba reports [flags]
+
+Flags:
+  -h, --help         help for reports
+      --no-browser   don't open the browser: print the page's one-time address instead

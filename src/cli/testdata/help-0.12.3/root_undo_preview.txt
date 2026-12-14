@@ -1,0 +1,9 @@
+What a restore would do, changing nothing (the dry run)
+
+Usage:
+  aba undo preview [alert-id] [flags]
+
+Flags:
+      --from string        restore from this copy (see aba undo list) instead of the automatic choice
+  -h, --help               help for preview
+      --path stringArray   only this file or folder (may be given more than once)

@@ -1,0 +1,8 @@
+Let it run again, without trusting it
+
+Usage:
+  aba resume <alert-id> [flags]
+
+Flags:
+  -h, --help     help for resume
+      --ignore   also add an ignore rule for this program

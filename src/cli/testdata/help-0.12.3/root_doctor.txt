@@ -1,0 +1,8 @@
+Check that everything is armed (--fix repairs)
+
+Usage:
+  aba doctor [flags]
+
+Flags:
+      --fix    repair what can be repaired (admin)
+  -h, --help   help for doctor

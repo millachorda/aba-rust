@@ -1,0 +1,15 @@
+alert, balanced or strict; or custom with your own actions for suspicious (--warn) and critical
+(--critical) readers, comma-separated, from: freeze, block-program, kill, isolate, disable-adapters.
+Every reader is alerted on either way; an empty list means only that.
+
+Usage:
+  aba preset [alert|balanced|strict|custom] [flags]
+
+Examples:
+  aba preset balanced
+  aba preset custom --warn block-program --critical freeze,block-program,kill
+
+Flags:
+      --critical string   custom: actions for critical readers, comma-separated
+  -h, --help              help for preset
+      --warn string       custom: actions for suspicious readers, comma-separated

@@ -1,0 +1,13 @@
+Shows what ABA found out about a program it caught, while it was frozen: which of your real
+passwords, cookies, wallets and keys it had opened (from the flight recorder), what it has open,
+what it staged, and where it was sending. ABA does this by itself a moment after every catch.
+
+--now looks into the program again from here (if it's still frozen), without the flight
+recorder and the network record, which only the service has.
+
+Usage:
+  aba autopsy <alert-id> [flags]
+
+Flags:
+  -h, --help   help for autopsy
+      --now    look into the program again from here, if it's still frozen

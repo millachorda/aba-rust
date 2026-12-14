@@ -1,0 +1,18 @@
+See, add or remove baits
+
+Usage:
+  aba bait [command]
+
+Available Commands:
+  list        Planted baits and their health
+  catalog     Every bait ABA knows and whether it fits this PC
+  show        Print a bait's contents without opening (tripping) it
+  add         Turn any file into a bait, or switch on one from the catalog
+  rename      Give the baits new file names, this PC's own
+  replant     Plant a bait again with fresh fake content
+  remove      Remove a bait
+
+Flags:
+  -h, --help   help for bait
+
+Use "aba bait [command] --help" for more information about a command.

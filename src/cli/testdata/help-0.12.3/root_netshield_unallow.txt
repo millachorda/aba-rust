@@ -1,0 +1,7 @@
+Let the lists block a site you unblocked again
+
+Usage:
+  aba netshield unallow <site> [flags]
+
+Flags:
+  -h, --help   help for unallow

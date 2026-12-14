@@ -1,0 +1,10 @@
+Change how often copies are taken, how long they're kept, how much room they take
+
+Usage:
+  aba undo set [flags]
+
+Flags:
+      --cap int        the most of the disk ABA's copies may take, in percent: 2, 3 or 5 (Windows only; default 3)
+      --every string   how often to take a copy: 2h, 4h, 8h or 24h
+  -h, --help           help for set
+      --keep string    how long to keep copies: 1d, 3d or 7d

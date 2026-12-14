@@ -1,0 +1,7 @@
+Block nothing for a while (60 minutes unless you say)
+
+Usage:
+  aba netshield pause [minutes|off] [flags]
+
+Flags:
+  -h, --help   help for pause

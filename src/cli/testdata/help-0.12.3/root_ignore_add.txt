@@ -1,0 +1,13 @@
+Ignore a program (globs: * within a folder, ** across folders)
+
+Usage:
+  aba ignore add <path-pattern> [flags]
+
+Examples:
+  aba ignore add "C:\Program Files\Backblaze\bztransmit64.exe" --signer Backblaze
+
+Flags:
+      --allow-tricks    also when it reads baits in ways that look like evasion (some backup and security tools do)
+  -h, --help            help for add
+      --note string     a note for yourself
+      --signer string   also require this code-signing publisher (recommended)

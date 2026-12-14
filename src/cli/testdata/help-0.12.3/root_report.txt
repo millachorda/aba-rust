@@ -1,0 +1,12 @@
+Opens everything ABA found about a program it caught (the same as `aba autopsy`) as a page in your
+web browser: what it opened of yours, where it sent it, what it left behind, and what to do.
+
+The page isn't saved anywhere: your browser gets it once, from this computer only. To see it again,
+open it again (or `aba reports` for all of them).
+
+Usage:
+  aba report <alert-id> [flags]
+
+Flags:
+  -h, --help         help for report
+      --no-browser   don't open the browser: print the page's one-time address instead

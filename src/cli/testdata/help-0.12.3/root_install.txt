@@ -1,0 +1,30 @@
+Installs A Better Antivirus with a guided setup. Run it again any time to repair or change settings.
+
+Usage:
+  aba install [flags]
+
+Examples:
+  aba install
+  aba install --yes --preset balanced
+  aba install --yes --preset strict --learning 3 --ntfy-topic my-secret-topic
+  aba install --yes --auto-update=false
+  aba install --yes --clippers --miners
+  aba install --yes --netshield=malware,ads
+  aba install --yes --keep-settings
+  aba install --yes --keep-settings --user alex
+
+Flags:
+      --auto-update              install new signed releases automatically (--auto-update=false to turn off) (default true)
+      --baits aba bait catalog   bait IDs to plant (default: recommended); see aba bait catalog
+      --canary-email string      create canary tokens that email this address
+      --clippers                 detect clippers with the clipboard bait (--clippers=false to turn it off; not given: as it is, off on a first install)
+  -h, --help                     help for install
+      --keep-settings            with --yes, when ABA is already installed: repair or upgrade it and keep every setting (the other flags then only count on a first install)
+      --learning int             learning mode days, 0 = respond fully right away (only changes something with strict) (default 3)
+      --miners                   detect hidden crypto miners with the miner trap (--miners=false to turn it off; not given: as it is, off on a first install)
+      --netshield string         block sites with NetShield: lists, comma-separated (malware,ads,telemetry,adult,gambling,social,piracy,bypass), "default" (malware,ads), "all" or "off" (not given: as it is, off on a first install)
+      --ntfy-topic string        send phone alerts to this ntfy.sh topic
+      --preset string            alert | balanced | strict (default "balanced")
+      --undo                     ransomware undo: keep copies of your files to restore after a catch; uses disk space (--undo=false to turn it off; not given: as it is, off on a first install)
+      --user string              the account to protect (default: the person at this computer; once set up, ABA keeps protecting the same account unless this names another)
+  -y, --yes                      non-interactive: use defaults and flags

@@ -1,0 +1,7 @@
+The private key of a bait address, should anything ever be sent to one
+
+Usage:
+  aba clipboard key <address> [flags]
+
+Flags:
+  -h, --help   help for key

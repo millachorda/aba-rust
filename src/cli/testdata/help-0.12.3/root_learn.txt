@@ -1,0 +1,11 @@
+Trust several of your apps at once
+
+Usage:
+  aba learn [flags]
+
+Flags:
+      --days int                 learning mode for N days from now (0 ends it), as setup asks
+      --extend int               extend (or restart) learning mode by N days
+  -h, --help                     help for learn
+      --stop                     end learning mode now
+      --trust aba learn --json   trust these programs (IDs from aba learn --json, comma-separated) without the list
