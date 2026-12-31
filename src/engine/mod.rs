@@ -51,7 +51,7 @@ mod quiet_test;
 #[cfg(feature = "preview")]
 pub use preview::mine_verdict_for_preview;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Display};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -94,6 +94,9 @@ pub trait Ops: Send + Sync {
     /// The adapters switched off, and what went wrong (Go returns both).
     fn disable_adapters(&self) -> (Vec<String>, Option<anyhow::Error>);
     fn save_alert(&self, a: &Alert) -> anyhow::Result<()>;
+    /// Touched counts a bait touch for the activity log: quiet (only noted)
+    /// or an alert.
+    fn touched(&self, _t: DateTime<Local>, _quiet: bool) {}
     /// Runs f on the state; an error from f means nothing is written.
     fn update_state(
         &self,
@@ -210,6 +213,8 @@ struct Inner {
     claimed: HashMap<u32, Instant>,
     /// program|bait -> last notification, for alerts with no action
     seen: HashMap<String, Instant>,
+    /// touches counted already (see touch_count)
+    counted: HashSet<String>,
     /// baits each process opened recently
     touched: HashMap<u32, Sweep>,
     /// folders each process rewrote document baits in recently
@@ -413,6 +418,7 @@ impl Engine {
                 incidents: HashMap::new(),
                 claimed: HashMap::new(),
                 seen: HashMap::new(),
+                counted: HashSet::new(),
                 touched: HashMap::new(),
                 wrecked: HashMap::new(),
                 pending: HashMap::new(),
@@ -1019,6 +1025,7 @@ impl Engine {
                 "ignored {access} of {} by {}: the genuine app, at home in its decoy {home}",
                 oa.path, oa.image
             ));
+            self.touch_count(oa, true);
             return;
         }
         if (access == "read" || access == "write") && !host_open && !unswept {
@@ -1131,11 +1138,15 @@ impl Engine {
                     return;
                 }
                 a.baits.push(hit);
+                let quiet = inc.quiet;
                 // the autopsy may be filling the alert in meanwhile (see autopsy)
                 let cp = a.clone();
                 drop(a);
                 drop(g);
                 let _ = self.ops.save_alert(&cp);
+                if !cp.test {
+                    self.touch_count(oa, quiet);
+                }
                 return;
             }
             (cfg, cls, hit)
@@ -1223,6 +1234,9 @@ impl Engine {
                 oa.path,
                 pre.reasons.join("; ")
             ));
+            if !test {
+                self.touch_count(oa, true);
+            }
             return;
         }
         if evading && !pre.builtin && pre.tier != TIER_CRITICAL {
@@ -1372,6 +1386,9 @@ impl Engine {
                 oa.path,
                 v.reasons.join("; ")
             ));
+            if !test {
+                self.touch_count(oa, true);
+            }
             return;
         }
         // A sweep split over several programs, each reading too little to
@@ -1802,6 +1819,9 @@ impl Engine {
         if let Err(e) = self.ops.save_alert(&a) {
             self.ops.logf(format_args!("save alert: {e:#}"));
         }
+        if !test {
+            self.touch_count(oa, quiet);
+        }
         // Lock them frozen (after they're on record, so the hold is never orphaned).
         if !frozen.is_empty() && !test {
             self.ops.hold(&frozen);
@@ -2203,6 +2223,22 @@ impl Engine {
             reasons: prepend(why, &v.reasons),
             ..Default::default()
         }
+    }
+
+    /// touchCount counts oa once: Windows reports one open several times.
+    fn touch_count(&self, oa: &Access, quiet: bool) {
+        let t = oa.time.unwrap_or_else(Local::now);
+        let key = format!("{}|{}|{}", oa.pid, oa.path.to_lowercase(), t.timestamp());
+        {
+            let mut g = self.lock();
+            if g.counted.len() > 4096 {
+                g.counted.clear();
+            }
+            if !g.counted.insert(key) {
+                return;
+            }
+        }
+        self.ops.touched(t, quiet);
     }
 
     /// touch records that pid opened baitID and returns every sweep unit (see

@@ -27,7 +27,7 @@ pub struct Message {
 
 /// machineName is this computer's name, as alerts show it (Go's
 /// `os.Hostname`: the physical DNS host name).
-fn machine_name() -> String {
+pub(crate) fn machine_name() -> String {
     use windows::Win32::System::SystemInformation::{
         ComputerNamePhysicalDnsHostname, GetComputerNameExW,
     };

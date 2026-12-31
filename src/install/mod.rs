@@ -20,7 +20,10 @@ use windows::Win32::Security::Cryptography::{BCRYPT_SHA1_ALG_HANDLE, BCryptHash}
 
 use crate::baits;
 use crate::config::{self, Action, BaitConfig, Config, PhoneConfig, Secrets, Tier, UserInfo};
-use crate::{canary, gofs, minertrap, netguard, paths, platform, procinfo, respond, svcctl};
+use crate::{
+    canary, gofs, minertrap, netguard, netshield, paths, platform, procinfo, respond, svcctl, undo,
+    watchdog,
+};
 
 mod appentry_windows;
 mod install_windows;
@@ -870,6 +873,10 @@ pub fn uninstall_steps(purge: bool) -> Vec<Step> {
         Step::new("Stopping and removing the service", || {
             detail("", svcctl::delete())
         }),
+        Step::new("Removing the \"ABA isn't running\" warning", || {
+            detail("", watchdog::remove())
+        })
+        .soft(),
         Step::new("Removing the miner trap", || {
             let (n, r) = minertrap::remove();
             if n == 0 && r.is_ok() {
@@ -877,6 +884,26 @@ pub fn uninstall_steps(purge: bool) -> Vec<Step> {
             }
             detail("mining pools' names resolve normally again", r)
         }),
+        // Left behind, Windows would keep asking a DNS server that's gone.
+        Step::new("Taking NetShield out", || {
+            let on = netshield::disengage()?;
+            netshield::remove_lists()?;
+            Ok(if on {
+                "name lookups go straight to your DNS servers again"
+            } else {
+                "it wasn't on"
+            }
+            .into())
+        }),
+        Step::new("Deleting ABA's ransomware-undo copies", || {
+            if config::load_state()?.undo.is_none() {
+                return Ok("it wasn't on".into());
+            }
+            let u = undo::Undo::real();
+            let _l = u.lock(std::time::Duration::from_secs(30))?;
+            u.turn_off()
+        })
+        .soft(),
         Step::new("Releasing frozen processes and network blocks", || {
             let rep = respond::release("");
             let _ = netguard::remove_all();
@@ -961,6 +988,22 @@ pub fn reload() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uninstall_takes_out_what_the_service_left() {
+        let names: Vec<String> = uninstall_steps(false).into_iter().map(|s| s.name).collect();
+        let at = |n: &str| names.iter().position(|x| x == n).expect(n);
+        let stopped = at("Stopping and removing the service");
+        for n in [
+            "Removing the \"ABA isn't running\" warning",
+            "Removing the miner trap",
+            "Taking NetShield out",
+            "Deleting ABA's ransomware-undo copies",
+        ] {
+            // Not before: the service would put them back.
+            assert!(stopped < at(n) && at(n) < at("Cleaning up data"), "{n}");
+        }
+    }
 
     #[test]
     fn replant_takes_only_untouched_baits() {

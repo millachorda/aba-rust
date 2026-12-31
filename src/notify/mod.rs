@@ -11,6 +11,7 @@ mod phone;
 mod taskdialog_windows;
 
 pub use desktop_windows::{run_elevated, toast};
+pub(crate) use phone::machine_name;
 pub use phone::{DialCache, Message, Sender, from_alert, from_autopsy, new_dial_cache, new_sender};
 
 use std::fmt::Write as _;

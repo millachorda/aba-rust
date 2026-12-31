@@ -32,6 +32,8 @@ pub(super) struct FakeState {
     pub desktop: Vec<String>,
     pub phone: Vec<String>,
     pub retired: Vec<String>,
+    /// bait touches counted: quiet or not
+    pub touched: Vec<bool>,
     pub test: Option<TestRequest>,
     pub images: HashMap<u32, String>,
     pub hashes: HashMap<String, String>,
@@ -154,6 +156,9 @@ impl Ops for Fake {
     }
     fn retire_decoy(&self, bait_id: &str, _why: &str) {
         self.s().retired.push(bait_id.to_string());
+    }
+    fn touched(&self, _t: chrono::DateTime<chrono::Local>, quiet: bool) {
+        self.s().touched.push(quiet);
     }
     fn pending_test(&self) -> Option<TestRequest> {
         self.s().test.clone()

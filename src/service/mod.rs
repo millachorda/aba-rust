@@ -403,6 +403,11 @@ impl Server {
             let (s, c) = (self.clone(), ctx.clone());
             thread::spawn(move || s.undo_loop(&c));
         }
+        {
+            // On its own: it runs schtasks, which can take seconds.
+            let s = self.clone();
+            thread::spawn(move || s.safe("watchdog", || s.ensure_watchdog()));
+        }
 
         loop {
             if ctx.is_set() {
@@ -428,6 +433,7 @@ impl Server {
                 health = now + HEALTH;
                 self.safe("health check", || self.health_check(false));
                 self.safe("learning check", || self.learning_check());
+                self.safe("weekly summary", || self.weekly_check());
             }
             if now >= beat {
                 beat = now + BEAT;
@@ -667,25 +673,9 @@ impl Server {
         };
         let msg = notify::from_alert(a);
         let (id, log) = (a.id.clone(), self.log.clone());
-        thread::spawn(move || {
-            let snd = notify::new_sender(sec.phone, dial);
-            let mut err = None;
-            for i in 0..3 {
-                let sent = crate::httpx::with_deadline(None, Duration::from_secs(30), |c| {
-                    snd.send(c, msg.clone())
-                });
-                match sent {
-                    Ok(()) => {
-                        logf!(log, "phone alert sent for {id}");
-                        return;
-                    }
-                    Err(e) => err = Some(e),
-                }
-                thread::sleep(Duration::from_secs(2 << i));
-            }
-            if let Some(e) = err {
-                logf!(log, "phone alert failed for {id}: {e:#}");
-            }
+        thread::spawn(move || match send_phone(sec.phone, dial, msg) {
+            Ok(()) => logf!(log, "phone alert sent for {id}"),
+            Err(e) => logf!(log, "phone alert failed for {id}: {e:#}"),
         });
     }
 
@@ -958,6 +948,9 @@ impl Ops for SvcOps {
             None => alerts::save_from_service(a),
         }
     }
+    fn touched(&self, t: DateTime<Local>, quiet: bool) {
+        closed_run::touched(t, quiet);
+    }
     fn update_state(
         &self,
         f: &mut dyn FnMut(&mut config::State) -> anyhow::Result<()>,
@@ -1039,4 +1032,23 @@ impl Ops for SvcOps {
     fn visible_window(&self, pids: &[u32]) -> (bool, bool) {
         self.s().map_or((false, false), |s| s.visible_window(pids))
     }
+}
+
+/// send_phone sends m, trying three times.
+fn send_phone(
+    phone: config::PhoneConfig,
+    dial: Option<Arc<notify::DialCache>>,
+    m: notify::Message,
+) -> anyhow::Result<()> {
+    let snd = notify::new_sender(phone, dial);
+    let mut res = Ok(());
+    for i in 0..3 {
+        res =
+            crate::httpx::with_deadline(None, Duration::from_secs(30), |c| snd.send(c, m.clone()));
+        if res.is_ok() {
+            break;
+        }
+        thread::sleep(Duration::from_secs(2 << i));
+    }
+    res
 }

@@ -27,7 +27,7 @@ pub mod settings_rules;
 pub mod settings_undo;
 pub mod snapshot;
 pub mod trusted;
-mod views_rows;
+pub(crate) mod views_rows;
 mod views_stubs;
 mod views_touch;
 pub(crate) mod views_trust;

@@ -150,8 +150,8 @@ en la VM.
 | netshield + dnsclient | portado | Filtro DNS con listas HaGeZi y regla NRPT. Un solo listener con la trampa de mineros. Lista de sufijos públicos reducida (guess) |
 | undo | en curso | Copias de sombra (VSS) y su programa. **Restaurar está desactivado**: falta comprobar dueño, ACL y atributos (`checkRoot`, `sameAs`, `setAttrs`) |
 | activity, whatsnew, tour | portado | Gráfico de 30 días, tarjetas de novedades y tour de bienvenida conectados a la ventana |
-| safefile, pehash, sysenv, appsec, people, hosted, takedown, weekly, watchdog, elevtrap | portado | Módulos de biblioteca. Sin conectar al servicio: `weekly`, `watchdog`, `elevtrap` |
-| defblind | en curso | Vigilancia de Defender hecha; faltan `EnsureAudit` y `Remove` (auditoría de claves en `winsec`). Sin conectar al servicio |
+| safefile, pehash, sysenv, appsec, people, hosted, takedown, weekly, watchdog, elevtrap | portado | Módulos de biblioteca. `weekly` y `watchdog` ya los usa el servicio. `elevtrap` sin conectar: faltan `heardElevation`, `heardHijack`, `heardMock`, `heardTask` y `elevationHealth` del servicio |
+| defblind | en curso | Vigilancia de Defender hecha; faltan `EnsureAudit` y `Remove` (auditoría de claves en `winsec`). Sin conectar al servicio: falta su parte del motor (`engine.handleBlind`, unos 19 KB de código máquina), que decide si hay alerta |
 | clientfix | en curso | Solo el juicio de archivos; faltan `Find`, `Fix`, `Restore`, `Watch` y el resto |
 
 Comandos cerrados: todos hacen ya su trabajo salvo `undo restore`, que se rechaza (ver undo).
@@ -181,3 +181,4 @@ reparte los cebos entre varios usuarios (`people.FillOwners`), como el resto de 
 - 2026-12-13: ventana `aba-app.exe` rehecha en funciones a partir de las capturas públicas de upstream (egui, gráficos propios). Fusionada (`5c333e5`) y `ABA-Setup.exe` sustituido en la pre-release v0.1.0 (SHA-256 `e06c220e…`). No era 1:1: la 0.12.3 oficial tiene paquetes cerrados que esa ventana no tenía.
 - 2026-12-14: reconstrucción de la 0.12.3 oficial desde sus binarios. La ventana egui se sustituye por WebView2 con la página de upstream (como Wails); appapi, acciones, CLI 0.12.3, NetShield, undo (sin restaurar) y los paquetes cerrados portados. `ci.ps1` en verde (707 tests). Sin probar en la VM; el instalador no se ha rehecho.
 - 2026-12-31: comandos cerrados que faltaban, sacados de `aba.exe` 0.12.3. El servicio ya no borra los pasos marcados ni los takedowns al volver a guardar una alerta (`alerts::merge`); `learn --days` admite 0-365 como el original; una sola implementación de las sugerencias de confianza (CLI y ventana).
+- 2026-12-31: el servicio manda el resumen semanal, mantiene la tarea "ABA isn't running" y cuenta cada toque de cebo para el gráfico de 30 días. Desinstalar quita también esa tarea, la regla DNS y las listas de NetShield y las copias de undo de ABA (antes dejaba la regla DNS puesta). Sin probar en la VM.

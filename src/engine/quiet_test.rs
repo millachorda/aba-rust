@@ -58,6 +58,27 @@ fn legitimate_read_is_noted_quietly() {
     );
 }
 
+// The home screen's 30 days: each touch counts once, quiet or not.
+#[test]
+fn touches_are_counted_once() {
+    let (e, f) = setup("balanced");
+    image(&f, 3000, EDGE_EXE);
+    signed(&f, EDGE_EXE, "Microsoft Corporation");
+    let mut oa = ev(3000, EDGE_EXE, DESKTOP_BAIT, 1);
+    let t = chrono::Local::now();
+    oa.time = Some(t);
+    e.handle_access(&oa);
+    e.handle_access(&oa);
+    assert_eq!(f.s().touched, [true], "the same open, reported twice");
+    // Unsigned: an alert.
+    let bad = r"C:\Users\bob\AppData\Local\Temp\x.exe";
+    image(&f, 4000, bad);
+    let mut oa = ev(4000, bad, DESKTOP_BAIT, 1);
+    oa.time = Some(t);
+    e.handle_access(&oa);
+    assert_eq!(f.s().touched, [true, false]);
+}
+
 // Noted quietly as a read; it goes on to change or delete the bait: that you
 // hear about.
 #[test]
