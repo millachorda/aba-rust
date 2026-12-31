@@ -10,7 +10,7 @@ use super::elevate_windows::require_admin;
 use crate::alerts::{self, Alert};
 use crate::config::{self, ACTION_FREEZE, TIER_CRITICAL};
 use crate::ui::{self, BAD, BOLD, DIM, GOOD, ICON_OK, WARN};
-use crate::{autopsy, install, procinfo};
+use crate::{autopsy, baits, install, procinfo};
 
 /// `aba autopsy`, `aba export-ioc` and `aba recorder` (Go autopsyCmd,
 /// exportIOCCmd, recorderCmd).
@@ -204,20 +204,31 @@ fn export_ioc_cmd(m: &ArgMatches) -> anyhow::Result<()> {
         .map(|c| c.user.profile)
         .unwrap_or_default();
     let b = autopsy::marshal_ioc(&autopsy::make_ioc(&a, &home))?;
-    if m.get_flag("downloads") {
-        let p = super::closed_hooks::export_ioc_to_downloads(&a.id)?;
-        super::json::set_details("path", &p);
-        println!("{} Wrote {p}", GOOD.render(ICON_OK));
-        return Ok(());
-    }
     let mut out = arg(m, "output").to_string();
-    if out.is_empty() {
-        out = format!("aba-ioc-{}.json", a.id);
-    }
-    std::fs::write(&out, b).with_context(|| format!("open {out}"))?;
-    let abs = std::path::absolute(&out)
-        .map(|p| p.display().to_string())
-        .unwrap_or_default();
+    let abs = if m.get_flag("downloads") {
+        if !out.is_empty() {
+            bail!("--downloads and --output: one or the other");
+        }
+        super::closed_hooks::write_new(
+            &baits::downloads(&config::load_config()?.user),
+            &format!("aba-ioc-{}", a.id),
+            ".json",
+            &b,
+        )?
+    } else {
+        if out.is_empty() {
+            out = format!("aba-ioc-{}.json", a.id);
+        }
+        std::fs::write(&out, &b).with_context(|| format!("open {out}"))?;
+        std::path::absolute(&out)
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+    };
+    super::json::set_details("path", &abs);
+    super::json::set_details(
+        "ioc",
+        serde_json::from_slice::<serde_json::Value>(&b).unwrap_or_default(),
+    );
     println!("{} Wrote {abs}", GOOD.render(ICON_OK));
     println!(
         "{}",

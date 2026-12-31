@@ -348,17 +348,21 @@ fn save_settings(sh: &mut Shared, o: &Options) -> anyhow::Result<String> {
 /// The "Creating canary tokens" step. canary::create blocks for up to 30 s a
 /// token (Go: one 60 s context for both).
 fn create_canaries(sh: &mut Shared, email: &str) -> anyhow::Result<String> {
-    sh.cfg.canary_enabled = true;
-    sh.sec.canary.email = email.to_string();
-    let have: HashSet<String> = sh
-        .sec
-        .canary
-        .tokens
-        .iter()
-        .map(|t| t.kind.clone())
-        .collect();
+    let n = make_canary_tokens(&mut sh.cfg, &mut sh.sec, email)?;
+    Ok(format!("{n} token(s), alerts go to {email}"))
+}
+
+/// MakeCanaryTokens makes the kinds of token there isn't one of yet, saves
+/// them with the settings, and returns how many there are.
+pub fn make_canary_tokens(
+    cfg: &mut Config,
+    sec: &mut Secrets,
+    email: &str,
+) -> anyhow::Result<usize> {
+    cfg.canary_enabled = true;
+    sec.canary.email = email.to_string();
+    let have: HashSet<String> = sec.canary.tokens.iter().map(|t| t.kind.clone()).collect();
     let mut warnings = Vec::new();
-    let mut made = 0;
     let pc = platform::PC;
     let want = [
         (
@@ -382,21 +386,17 @@ fn create_canaries(sh: &mut Shared, email: &str) -> anyhow::Result<String> {
         }
         match canary::create(kind, email, &memo, bait) {
             Ok(t) => {
-                sh.sec.canary.tokens.push(t);
-                made += 1;
+                sec.canary.tokens.push(t);
             }
             Err(e) => warnings.push(format!("{e:#}")),
         }
     }
-    config::save_secrets(&sh.sec)?;
-    config::save_config(&sh.cfg)?;
+    config::save_secrets(sec)?;
+    config::save_config(cfg)?;
     if !warnings.is_empty() {
         bail!("{}", warnings.join("; "));
     }
-    Ok(format!(
-        "{} token(s), alerts go to {email}",
-        made + have.len()
-    ))
+    Ok(sec.canary.tokens.len())
 }
 
 /// ClipboardBaitSupported reports whether the clipboard bait works here
@@ -571,6 +571,84 @@ pub fn rename_baits(cfg: &mut Config) -> anyhow::Result<String> {
     })?;
     sync_baits(cfg)?;
     Ok(format!("{moved} baits renamed"))
+}
+
+/// ReplantBait takes a bait away and plants it again under the same name with
+/// new fake content, and so any bait that lives inside it (MetaMask in a decoy
+/// browser). Only files ABA made, as ABA left them, are ever touched.
+pub fn replant_bait(cfg: &Config, id: &str) -> anyhow::Result<String> {
+    if !cfg.baits.iter().any(|b| b.id == id) {
+        bail!("no bait {id:?}");
+    }
+    let mut taken = Vec::new();
+    let mut failed = None;
+    config::update_state(|st| {
+        // What did go is saved even if the rest couldn't: syncing plants it again.
+        failed = take_away(st, &cfg.user, id, &mut taken).err();
+        Ok(())
+    })?;
+    let synced = sync_baits(cfg);
+    match (failed, synced) {
+        (Some(e), Err(s)) => bail!("{e:#}; and planting again: {s:#}"),
+        (Some(e), Ok(_)) => return Err(e),
+        (None, r) => r?,
+    };
+    let st = config::load_state()?;
+    if st.baits.get(id).is_none_or(|b| b.status != "ok") {
+        bail!(
+            "{id} was taken away but couldn't be planted again: aba doctor --fix tries once more"
+        );
+    }
+    Ok(format!(
+        "planted again with fresh fake content: {}",
+        taken.join(", ")
+    ))
+}
+
+/// Removes bait id and those living inside it, checking all of them before
+/// the first is touched; taken gets the ones that are gone.
+fn take_away(
+    st: &mut config::State,
+    u: &config::UserInfo,
+    id: &str,
+    taken: &mut Vec<String>,
+) -> anyhow::Result<()> {
+    let why = crate::appapi::baits::replantable(st.baits.get(id));
+    if !why.is_empty() {
+        bail!("{id} wasn't replanted: {why}");
+    }
+    let host = baits::browser_user_data(u, id);
+    // Dependents go first so their files don't keep the host's folders alive.
+    let mut ids: Vec<String> = st
+        .baits
+        .iter()
+        .filter(|(d, b)| {
+            d.as_str() != id
+                && b.status != "retired"
+                && baits::by_id(d).is_some_and(|s| s.requires_any.iter().any(|r| r == id))
+                && b.files
+                    .first()
+                    .is_some_and(|f| paths::under(&f.path, &host))
+        })
+        .map(|(d, _)| d.clone())
+        .collect();
+    for d in &ids {
+        let why = crate::appapi::baits::replantable(st.baits.get(d));
+        if !why.is_empty() {
+            bail!("{id} wasn't replanted: {d}, which lives inside it: {why}");
+        }
+    }
+    ids.push(id.to_string());
+    for d in ids {
+        if let Err(e) = baits::remove(st.baits.get_mut(&d).expect("checked above")) {
+            bail!(
+                "couldn't take {d} away to plant it again ({e:#}); what's left of it stays as it is, try again in a moment"
+            );
+        }
+        st.baits.remove(&d);
+        taken.push(d);
+    }
+    Ok(())
 }
 
 /// SyncBaits makes the planted baits match cfg.baits (create new, remove deselected).
@@ -883,6 +961,54 @@ pub fn reload() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replant_takes_only_untouched_baits() {
+        let d = config::test_dir("replant");
+        let u = config::UserInfo {
+            local_app_data: d.display().to_string(),
+            ..Default::default()
+        };
+        let host = baits::browser_user_data(&u, "vivaldi");
+        fs::create_dir_all(&host).unwrap();
+        let bait = |name: &str| {
+            let path = gofs::j(&[&host, name]);
+            fs::write(&path, "fake").unwrap();
+            let m = fs::metadata(&path).unwrap();
+            config::BaitState {
+                status: "ok".into(),
+                files: vec![config::BaitFile {
+                    path,
+                    created: true,
+                    size: 4,
+                    mod_time: Some(m.modified().unwrap().into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }
+        };
+        let mut st = config::new_state();
+        st.baits.insert("vivaldi".into(), bait("Login Data"));
+        st.baits.insert("metamask".into(), bait("wallet"));
+        st.baits.insert("aws".into(), bait("credentials"));
+
+        // Something rewrote the wallet inside: nothing at all is touched.
+        let wallet = st.baits["metamask"].files[0].path.clone();
+        fs::write(&wallet, "real data").unwrap();
+        let mut taken = Vec::new();
+        let e = take_away(&mut st, &u, "vivaldi", &mut taken).unwrap_err();
+        assert!(e.to_string().contains("metamask, which lives inside it"));
+        assert!(taken.is_empty() && st.baits.len() == 3);
+        assert_eq!(fs::read(&wallet).unwrap(), b"real data");
+
+        st.baits.insert("metamask".into(), bait("wallet"));
+        take_away(&mut st, &u, "vivaldi", &mut taken).unwrap();
+        assert_eq!(taken, ["metamask", "vivaldi"]);
+        assert!(!fs::exists(&wallet).unwrap());
+        assert_eq!(st.baits.keys().collect::<Vec<_>>(), ["aws"]);
+        assert!(take_away(&mut st, &u, "vivaldi", &mut taken).is_err());
+        let _ = fs::remove_dir_all(d);
+    }
 
     #[test]
     fn custom_id_is_go_s() {

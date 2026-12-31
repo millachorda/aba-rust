@@ -344,3 +344,18 @@ fn ids_and_steps() {
     assert_eq!(cmds, ["aba kill abcd", "aba trust abcd", "aba resume abcd"]);
     assert_eq!(a.exe_name(), "unknown process");
 }
+
+#[test]
+fn merge_keeps_ticks_and_takedowns() {
+    let svc = Alert::default();
+    let disk = Alert {
+        ticks: vec!["2cf24dba5fb0".into()],
+        takedowns: vec![Takedown {
+            state: "deleted".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let m = merge(Some(&disk), &svc);
+    assert_eq!((m.ticks, m.takedowns), (disk.ticks, disk.takedowns));
+}

@@ -16,6 +16,7 @@ use super::cobra::{self, CmdExt, Rule, cmd};
 use super::elevate_windows::require_admin;
 use super::json::{set_details, step};
 use crate::appapi::act::prepare::NETSHIELD_LISTS;
+use crate::appapi::views_trust;
 use crate::config::{self, PhoneConfig};
 use crate::{install, ui};
 
@@ -348,23 +349,11 @@ fn run_ioc(m: &ArgMatches) -> anyhow::Result<()> {
     };
     require_admin()?;
     let a = cobra::args(sm);
-    let n = || {
-        a.get(1)
-            .and_then(|s| cobra::parse_int_atoi(s))
-            .filter(|n| *n >= 1)
-            .map(|n| n as usize)
-            // guess: the wording.
-            .ok_or_else(|| {
-                exitf(format!(
-                    "{} isn't a number from `aba ioc list`",
-                    cobra::go_quote(&a[1])
-                ))
-            })
-    };
+    require_admin()?;
     let out = match sub {
         "list" => hooks::ioc_list(&a[0])?,
-        "webhook-delete" => hooks::ioc_webhook_delete(&a[0], n()?)?,
-        "bot-report" => hooks::ioc_bot_report(&a[0], n()?)?,
+        "webhook-delete" => hooks::ioc_webhook_delete(&a[0], &a[1])?,
+        "bot-report" => hooks::ioc_bot_report(&a[0], &a[1])?,
         _ => return Ok(()),
     };
     println!("{out}");
@@ -389,8 +378,10 @@ pub(super) fn alerts_done_cmd() -> Command {
 pub(super) fn alerts_done(m: &ArgMatches) -> anyhow::Result<()> {
     require_admin()?;
     let a = cobra::args(m);
-    let d = hooks::alerts_done(&a[0], &a[1], cobra::boolean(m, "undo"))?;
-    ok_line(&d);
+    println!(
+        "{}",
+        hooks::alerts_done(&a[0], &a[1], cobra::boolean(m, "undo"))?
+    );
     Ok(())
 }
 
@@ -413,9 +404,37 @@ pub(super) fn bait_replant_cmd() -> Command {
 
 pub(super) fn bait_replant(id: &str) -> anyhow::Result<()> {
     require_admin()?;
-    let d = hooks::bait_replant(id)?;
-    ok_line(&d);
-    install::reload()
+    let r = install::replant_bait(&config::load_config()?, id);
+    // The service re-reads the baits either way: anything that did change, it
+    // has to know about.
+    let rerr = install::reload();
+    ok_line(&r?);
+    rerr
+}
+
+/// The rules of the suggestions whose IDs are in list (comma-separated).
+fn pick_suggestions(
+    mut sugg: Vec<views_trust::Suggestion>,
+    list: &str,
+) -> anyhow::Result<Vec<config::IgnoreRule>> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for id in list.split(',').map(|s| s.trim().to_lowercase()) {
+        if id.is_empty() || !seen.insert(id.clone()) {
+            continue;
+        }
+        let Some(i) = sugg.iter().position(|s| s.id == id) else {
+            return Err(exitf(format!(
+                "no program {} to trust (see `aba learn`: it may be trusted already)",
+                cobra::go_quote(&id)
+            )));
+        };
+        out.push(sugg.swap_remove(i).rule);
+    }
+    if out.is_empty() {
+        return Err(exitf("--trust takes the IDs `aba learn --json` lists"));
+    }
+    Ok(out)
 }
 
 /// learn --days / --trust; None: neither given (the usual learn).
@@ -423,14 +442,10 @@ pub(super) fn learn(m: &ArgMatches) -> Option<anyhow::Result<()>> {
     if given(m, "trust") {
         return Some((|| {
             require_admin()?;
-            let ids: Vec<String> = cobra::string(m, "trust")
-                .split(',')
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect();
-            let d = hooks::learn_trust(&ids)?;
-            ok_line(&d);
-            install::reload()
+            let cfg = config::load_config()?;
+            let list = crate::alerts::list(0).unwrap_or_default();
+            let sugg = views_trust::suggest(&list, &cfg.ignore);
+            super::commands::add_ignore(pick_suggestions(sugg, &cobra::string(m, "trust"))?)
         })());
     }
     if !given(m, "days") {
@@ -439,8 +454,8 @@ pub(super) fn learn(m: &ArgMatches) -> Option<anyhow::Result<()>> {
     Some((|| {
         require_admin()?;
         let days = cobra::int(m, "days");
-        if !(0..=30).contains(&days) {
-            return Err(exitf("learning mode is 0 (off) to 30 days"));
+        if !(0..=365).contains(&days) {
+            return Err(exitf("--days is 0 (end learning mode) to 365"));
         }
         let mut cfg = config::load_config()?;
         if days == 0 {
@@ -1266,10 +1281,37 @@ fn run_canary(m: &ArgMatches) -> anyhow::Result<()> {
     }
     let mut cfg = config::load_config()?;
     step("Making canary tokens");
-    let n = hooks::canary_make(&email)?;
-    cfg.canary_enabled = true;
-    config::save_config(&cfg)?;
+    let mut sec = config::load_secrets()?;
+    let n = install::make_canary_tokens(&mut cfg, &mut sec, &email)?;
     set_details("tokens", n);
     ok_line(&format!("{n} canary token(s), alerts go to {email}"));
     install::reload()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggestions_by_id() {
+        let s = |id: &str| views_trust::Suggestion {
+            id: id.into(),
+            rule: config::IgnoreRule {
+                path: id.into(),
+                ..Default::default()
+            },
+            count: 1,
+            tier: "info".into(),
+            last: None,
+            alerts: Vec::new(),
+        };
+        let all = || vec![s("aa"), s("bb"), s("cc")];
+        let r = pick_suggestions(all(), " BB,aa,bb,").unwrap();
+        assert_eq!(
+            (r[0].path.as_str(), r[1].path.as_str(), r.len()),
+            ("bb", "aa", 2)
+        );
+        assert!(pick_suggestions(all(), "aa,zz").is_err());
+        assert!(pick_suggestions(all(), " , ").is_err());
+    }
 }

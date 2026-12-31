@@ -12,7 +12,8 @@ use super::elevate_windows::require_admin;
 use super::words_windows::WORDS;
 use super::{clipguard_windows, confirm, testreader_windows};
 use crate::alerts::{self, Alert};
-use crate::config::{self, IgnoreRule, Tier};
+use crate::appapi::views_trust;
+use crate::config::{self, IgnoreRule};
 use crate::svcctl::{self, Signal};
 use crate::{
     baits, classify, clipbait, doctor, engine, gojson, install, notify, paths, procinfo, report,
@@ -311,7 +312,7 @@ fn bait_names() -> HashMap<String, String> {
 
 /// Saves rules. A rule for a program that already has one widens the
 /// existing rule's baits instead of adding a duplicate.
-fn add_ignore(rules: Vec<IgnoreRule>) -> anyhow::Result<()> {
+pub(super) fn add_ignore(rules: Vec<IgnoreRule>) -> anyhow::Result<()> {
     let mut cfg = config::load_config()?;
     let names = bait_names();
     for r in rules {
@@ -583,13 +584,6 @@ fn run_doctor(fix: bool) -> anyhow::Result<()> {
 
 // ---- learn ----
 
-struct Suggestion {
-    rule: IgnoreRule,
-    count: i64,
-    tier: Tier,
-    last: Option<DateTime<Local>>,
-}
-
 fn learn_cmd() -> Command {
     cmd("learn", "Trust several of your apps at once")
         .bool_flag("stop", None, "end learning mode now", false)
@@ -638,65 +632,24 @@ fn run_learn(stop: bool, extend: i64) -> anyhow::Result<()> {
     }
 
     let list = alerts::list(0).unwrap_or_default();
-    let mut keys: Vec<String> = Vec::new();
-    let mut by_path: HashMap<String, Suggestion> = HashMap::new();
-    for a in &list {
-        if a.test || !has_program(a) || a.kind != alerts::KIND_READ {
-            continue;
-        }
-        let (r, why) = trust::rule(a);
-        if !why.is_empty() {
-            continue; // can't be trusted permanently (script host without a command line, a sweep…)
-        }
-        let key = format!("{}|{}|{}|{}", r.path, r.signer, r.sha256, r.command_line).to_lowercase();
-        let s = match by_path.get_mut(&key) {
-            Some(s) => {
-                for b in &r.baits {
-                    if !s.rule.covers_bait(b) {
-                        s.rule.baits.push(b.clone());
-                    }
-                }
-                s
-            }
-            None => {
-                keys.push(key.clone());
-                by_path.entry(key).or_insert(Suggestion {
-                    rule: r,
-                    count: 0,
-                    tier: a.tier.clone(),
-                    last: None,
+    let sugg = views_trust::suggest(&list, &cfg.ignore);
+    let names = bait_names();
+    super::json::set_details(
+        "suggestions",
+        sugg.iter()
+            .map(|s| {
+                serde_json::json!({
+                    "id": s.id,
+                    "path": s.rule.path,
+                    "signer": s.rule.signer,
+                    "tier": s.tier,
+                    "count": s.count,
+                    "says": trust::describe(&s.rule, &names),
+                    "recommended": s.tier == "info" && !s.rule.signer.is_empty(),
                 })
-            }
-        };
-        if a.tier.rank() > s.tier.rank() {
-            s.tier = a.tier.clone();
-        }
-        s.count += 1;
-        if a.time > s.last {
-            s.last = a.time;
-        }
-    }
-    let mut sugg: Vec<Suggestion> = Vec::new();
-    for k in keys {
-        let s = by_path.remove(&k).unwrap();
-        let mut ignored = false;
-        for x in &cfg.ignore {
-            if x.same_program(&s.rule) {
-                let mut covered = x.baits.is_empty();
-                if !covered {
-                    covered = !s.rule.baits.is_empty();
-                    for b in &s.rule.baits {
-                        covered = covered && x.covers_bait(b);
-                    }
-                }
-                ignored = ignored || covered;
-            }
-        }
-        if !ignored {
-            sugg.push(s);
-        }
-    }
-    sugg.sort_by_key(|s| std::cmp::Reverse(s.count));
+            })
+            .collect::<Vec<_>>(),
+    );
 
     println!("{}", ui::banner("learn"));
     println!();
@@ -723,12 +676,11 @@ fn run_learn(stop: bool, extend: i64) -> anyhow::Result<()> {
         );
         return Ok(());
     }
-    let names = bait_names();
     let mut opts = Vec::new();
     for (i, s) in sugg.iter().enumerate() {
         let mut label = format!(
             "{:<9} {:>3}× {}",
-            s.tier.as_str(),
+            s.tier,
             s.count,
             ui::truncate_middle(&s.rule.path, 70)
         );
@@ -740,13 +692,24 @@ fn run_learn(stop: bool, extend: i64) -> anyhow::Result<()> {
         label += &ui::FAINTER.render(&format!("  ({})", trust::describe(&s.rule, &names)));
         opts.push(
             ui::option(label, i.to_string())
-                .selected(s.tier == config::TIER_INFO && !s.rule.signer.is_empty()),
+                .selected(s.tier == "info" && !s.rule.signer.is_empty()),
         );
     }
     if !ui::is_tty() {
-        for o in &opts {
-            println!("  {}", o.key);
+        for (o, s) in opts.iter().zip(&sugg) {
+            println!(
+                "  {}{}",
+                o.key,
+                ui::FAINTER.render(&format!("  [{}]", s.id))
+            );
         }
+        println!(
+            "{}",
+            ui::hint(
+                "Trust some without the list:",
+                "aba learn --trust <id>,<id>"
+            )
+        );
         return Ok(());
     }
     let mut f = ui::Form::new(vec![ui::Group::new(vec![

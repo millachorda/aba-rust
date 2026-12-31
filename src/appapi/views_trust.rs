@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use super::Source;
 use crate::alerts::Alert;
 use crate::config::IgnoreRule;
-use crate::{paths, trust};
+use crate::trust;
 
 /// The first 6 bytes of a SHA-256, in hex.
 fn short_hash(s: &str) -> String {
@@ -36,20 +36,10 @@ pub(crate) fn covers_bait(r: &IgnoreRule, id: &str) -> bool {
     r.baits.is_empty() || r.baits.iter().any(|b| b.eq_ignore_ascii_case(id))
 }
 
-// guess: config.IgnoreRule.SameProgram wasn't decoded; this compares what
-// pins a rule to a program, the way trust.Suggest groups alerts.
-fn same_program(a: &IgnoreRule, b: &IgnoreRule) -> bool {
-    paths::same(&a.path, &b.path)
-        && a.signer.eq_ignore_ascii_case(&b.signer)
-        && a.sha256.eq_ignore_ascii_case(&b.sha256)
-        && a.command_line == b.command_line
-        && paths::same(&a.dir, &b.dir)
-}
-
 /// trust.Covered: whether an existing rule already trusts `r` for its baits.
 fn covered(ignore: &[IgnoreRule], r: &IgnoreRule) -> bool {
     ignore.iter().any(|ig| {
-        same_program(ig, r)
+        ig.same_program(r)
             && (ig.baits.is_empty()
                 || (!r.baits.is_empty() && r.baits.iter().all(|b| covers_bait(ig, b))))
     })

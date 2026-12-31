@@ -154,9 +154,11 @@ en la VM.
 | defblind | en curso | Vigilancia de Defender hecha; faltan `EnsureAudit` y `Remove` (auditoría de claves en `winsec`). Sin conectar al servicio |
 | clientfix | en curso | Solo el juicio de archivos; faltan `Find`, `Fix`, `Restore`, `Watch` y el resto |
 
-Comandos que aún responden "isn't in this build of ABA yet" (`src/cli/closed_hooks.rs`):
-`ioc list/webhook-delete/bot-report`, `export-ioc --downloads`, `alerts done`, `canary on`,
-`bait replant`, `learn --trust`, `ignore remove <id>`.
+Comandos cerrados: todos hacen ya su trabajo salvo `undo restore`, que se rechaza (ver undo).
+`ioc`, `export-ioc --downloads`, `alerts done`, `canary on`, `bait replant`, `learn --trust` e
+`ignore remove <id>` siguen el desensamblado de la 0.12.3. Borrar un webhook de verdad, crear
+canary tokens y replantar cebos en un PC con ABA instalado no se ha probado. `bait replant` no
+reparte los cebos entre varios usuarios (`people.FillOwners`), como el resto de cebos del port.
 
 ## Diferencias deliberadas con el Go
 
@@ -178,3 +180,4 @@ Comandos que aún responden "isn't in this build of ABA yet" (`src/cli/closed_ho
 - 2026-12-13: `aba-app.exe` rehecha pantalla a pantalla igual que la de upstream (Home, Frozen, informe, History, Baits, Trusted, Settings), con dibujos propios. Revisada solo con `--snapshot`; la ventana real y las acciones elevadas siguen sin probar.
 - 2026-12-13: ventana `aba-app.exe` rehecha en funciones a partir de las capturas públicas de upstream (egui, gráficos propios). Fusionada (`5c333e5`) y `ABA-Setup.exe` sustituido en la pre-release v0.1.0 (SHA-256 `e06c220e…`). No era 1:1: la 0.12.3 oficial tiene paquetes cerrados que esa ventana no tenía.
 - 2026-12-14: reconstrucción de la 0.12.3 oficial desde sus binarios. La ventana egui se sustituye por WebView2 con la página de upstream (como Wails); appapi, acciones, CLI 0.12.3, NetShield, undo (sin restaurar) y los paquetes cerrados portados. `ci.ps1` en verde (707 tests). Sin probar en la VM; el instalador no se ha rehecho.
+- 2026-12-31: comandos cerrados que faltaban, sacados de `aba.exe` 0.12.3. El servicio ya no borra los pasos marcados ni los takedowns al volver a guardar una alerta (`alerts::merge`); `learn --days` admite 0-365 como el original; una sola implementación de las sugerencias de confianza (CLI y ventana).

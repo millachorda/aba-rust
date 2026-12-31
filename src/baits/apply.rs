@@ -443,6 +443,18 @@ fn repair_inner(
     first_err.map_or(Ok(()), Err)
 }
 
+/// Downloads is the person's Downloads folder: the one Windows knows if it's
+/// inside their profile, else the usual one (Go: baits.Downloads).
+pub fn downloads(u: &UserInfo) -> String {
+    if !u.downloads.is_empty() && paths::under(&u.downloads, &u.profile) {
+        return u.downloads.clone();
+    }
+    if u.profile.is_empty() {
+        return String::new();
+    }
+    j(&[&u.profile, "Downloads"])
+}
+
 /// Remove takes a bait away: audit rules first (so deleting doesn't alert),
 /// then files ABA created, then folders it created if they're now empty.
 /// Adopted files the user made themselves are kept.

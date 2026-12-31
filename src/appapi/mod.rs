@@ -30,7 +30,7 @@ pub mod trusted;
 mod views_rows;
 mod views_stubs;
 mod views_touch;
-mod views_trust;
+pub(crate) mod views_trust;
 
 use std::path::PathBuf;
 

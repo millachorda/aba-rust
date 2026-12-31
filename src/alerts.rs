@@ -735,7 +735,33 @@ pub fn new_id(t: DateTime<Local>) -> String {
     format!("{}-{:02x}{:02x}", t.format("%Y%m%d-%H%M%S"), b[0], b[1])
 }
 
+impl Takedown {
+    /// Done: the address can't be used any more (Go: alerts.Takedown.Done).
+    pub fn done(&self) -> bool {
+        self.state == "deleted" || self.state == "already-gone"
+    }
+}
+
 impl Alert {
+    /// TakedownOf is how the takedown of x went, if one was tried.
+    pub fn takedown_of(&self, x: &Address) -> Option<&Takedown> {
+        self.takedowns
+            .iter()
+            .find(|t| t.kind == x.kind && t.value == x.value)
+    }
+
+    /// SetTakedown records t, over an earlier try at the same address.
+    pub fn set_takedown(&mut self, t: Takedown) {
+        match self
+            .takedowns
+            .iter_mut()
+            .find(|x| x.kind == t.kind && x.value == t.value)
+        {
+            Some(x) => *x = t,
+            None => self.takedowns.push(t),
+        }
+    }
+
     pub fn did(&self, act: &Action) -> bool {
         self.actions.iter().any(|r| &r.action == act && r.ok)
     }
@@ -816,6 +842,8 @@ fn save_from_service_in(dir: &str, a: &Alert) -> anyhow::Result<()> {
 ///   - a resolution on disk (status "resolved" and its note) stays;
 ///   - the actions are both lists together (the CLI adds "killed by you");
 ///   - the bait hits are both lists together;
+///   - the steps ticked off and the takedowns are the disk's: only the CLI
+///     writes them;
 ///   - an autopsy only on disk stays, and the evidence folder the CLI saved
 ///     (see respond.Preserve) is kept in the service's autopsy;
 ///
@@ -846,6 +874,8 @@ pub fn merge(disk: Option<&Alert>, svc: &Alert) -> Alert {
             out.baits.push(d.clone());
         }
     }
+    out.ticks = disk.ticks.clone();
+    out.takedowns = disk.takedowns.clone();
     match (&mut out.autopsy, &disk.autopsy) {
         (None, _) => out.autopsy = disk.autopsy.clone(),
         (Some(ap), Some(da)) if ap.evidence.is_empty() && !da.evidence.is_empty() => {
